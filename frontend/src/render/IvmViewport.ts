@@ -11,6 +11,7 @@ import type {
   SpinPreset,
 } from '../ivm/types';
 import { QUADRAY_BASIS } from '../math/quadray';
+import { buildTesseract3D } from '../math/tesseract4d';
 import {
   OBLIQUE_CABINET_SX,
   OBLIQUE_CABINET_SY,
@@ -48,6 +49,9 @@ export interface ViewportRenderState {
   autoRotate: boolean;
   octadMode: OctadProportionMode;
   spinPreset: SpinPreset;
+  tesseractWAngleDeg: number;
+  penTiltDeg: number;
+  penInverted: boolean;
 }
 
 const DEG_TO_RAD = Math.PI / 180;
@@ -78,6 +82,13 @@ export class IvmViewport {
   private octadGroup = new THREE.Group();
   private diagonalsGroup = new THREE.Group();
   private spinGroup = new THREE.Group();
+  private triVecaGroup = new THREE.Group();
+  private matterAntimatterGroup = new THREE.Group();
+  private bipyramid16AxisGroup = new THREE.Group();
+  private gyroBipyramidGroup = new THREE.Group();
+  private penAxisGroup = new THREE.Group();
+  private sightConesGroup = new THREE.Group();
+  private harmonics36Group = new THREE.Group();
   private upperSpinTet: THREE.Group | null = null;
   private lowerSpinTet: THREE.Group | null = null;
   private highlightMesh: THREE.Mesh;
@@ -152,6 +163,13 @@ export class IvmViewport {
       this.octadGroup,
       this.diagonalsGroup,
       this.spinGroup,
+      this.triVecaGroup,
+      this.matterAntimatterGroup,
+      this.bipyramid16AxisGroup,
+      this.gyroBipyramidGroup,
+      this.penAxisGroup,
+      this.sightConesGroup,
+      this.harmonics36Group,
     );
 
     const hlGeo = new THREE.SphereGeometry(0.24, 24, 24);
@@ -183,7 +201,10 @@ export class IvmViewport {
     const prevSlice = `${this.state?.sliceAxis}:${this.state?.sliceMax}:${this.state?.sliceSingleLayer}`;
     const prevRadius = this.state?.sphereRadius;
     const prevOctad = this.state?.octadMode;
+    const prevTesseract = this.state?.tesseractWAngleDeg;
+    const prevPen = `${this.state?.penTiltDeg}:${this.state?.penInverted}`;
     const nextSlice = `${next.sliceAxis}:${next.sliceMax}:${next.sliceSingleLayer}`;
+    const nextPen = `${next.penTiltDeg}:${next.penInverted}`;
     this.state = next;
 
     if (
@@ -194,7 +215,12 @@ export class IvmViewport {
       this.rebuildGeometry(next);
     }
 
-    if (prevStructure !== next.structure || prevOctad !== next.octadMode) {
+    if (
+      prevStructure !== next.structure ||
+      prevOctad !== next.octadMode ||
+      prevTesseract !== next.tesseractWAngleDeg ||
+      prevPen !== nextPen
+    ) {
       this.rebuildOctadOverlays(next);
     }
 
@@ -206,6 +232,13 @@ export class IvmViewport {
     this.cartesianGroup.visible = next.visibility.cartesianRef;
     this.octadGroup.visible = next.visibility.octadDualCube;
     this.diagonalsGroup.visible = next.visibility.cubeDiagonals;
+    this.triVecaGroup.visible = next.visibility.triVeca;
+    this.matterAntimatterGroup.visible = next.visibility.matterAntimatter;
+    this.bipyramid16AxisGroup.visible = next.visibility.bipyramid16Axis;
+    this.gyroBipyramidGroup.visible = next.visibility.gyroBipyramid;
+    this.penAxisGroup.visible = next.visibility.penAxis;
+    this.sightConesGroup.visible = next.visibility.sightCones;
+    this.harmonics36Group.visible = next.visibility.harmonics36;
     this.spinGroup.visible = next.spinPreset !== 'off';
 
     this.updateSelectionHighlight(next);
@@ -541,30 +574,47 @@ export class IvmViewport {
     const innerEdge = isBalanced ? OCTAD_INNER_BALANCED : OCTAD_INNER_DISTORTED;
     const outerEdge = OCTAD_OUTER_SQRT2;
 
-    // 1. Nested Dual Cubes (Inner 1.0 vs Outer sqrt(2) rotated 45 deg or 26.57 deg)
-    const innerGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(innerEdge, innerEdge, innerEdge));
-    const innerMat = new THREE.LineBasicMaterial({
-      color: isBalanced ? '#34d399' : '#fb7185',
-      transparent: true,
-      opacity: 0.9,
-    });
-    const innerWire = new THREE.LineSegments(innerGeo, innerMat);
-    innerWire.position.set(c.x, c.y, c.z);
-    if (!isBalanced) {
-      innerWire.rotation.z = 23.4 * DEG_TO_RAD;
+    // 1. True 4D Hypercube / Tesseract (16 vertices, 32 edges: inner, outer, and 8 W-struts)
+    const tess = buildTesseract3D(
+      state.tesseractWAngleDeg,
+      innerEdge,
+      outerEdge,
+      isBalanced ? 45 : 26.57,
+    );
+    const innerPts: number[] = [];
+    const outerPts: number[] = [];
+    const wPts: number[] = [];
+    for (const e of tess.edges) {
+      const va = tess.vertices3D[e.a];
+      const vb = tess.vertices3D[e.b];
+      const targetArr =
+        e.kind === 'inner' ? innerPts : e.kind === 'outer' ? outerPts : wPts;
+      targetArr.push(va.x + c.x, va.y + c.y, va.z + c.z, vb.x + c.x, vb.y + c.y, vb.z + c.z);
     }
-    this.octadGroup.add(innerWire);
+    const addEdgeBatch = (arr: number[], color: string, opacity: number) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+      this.octadGroup.add(
+        new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color, transparent: true, opacity })),
+      );
+    };
+    addEdgeBatch(innerPts, isBalanced ? '#34d399' : '#fb7185', 0.92);
+    addEdgeBatch(outerPts, '#38bdf8', 0.88);
+    addEdgeBatch(wPts, '#fbbf24', 0.65);
 
-    const outerGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(outerEdge, outerEdge, outerEdge));
-    const outerMat = new THREE.LineBasicMaterial({
-      color: '#38bdf8',
-      transparent: true,
-      opacity: 0.85,
-    });
-    const outerWire = new THREE.LineSegments(outerGeo, outerMat);
-    outerWire.position.set(c.x, c.y, c.z);
-    outerWire.rotation.y = (isBalanced ? 45 : 26.57) * DEG_TO_RAD;
-    this.octadGroup.add(outerWire);
+    // 270-degree Trirectangular Spherical Octant (90 + 90 + 90 deg) at cube corner
+    const octCorner = new THREE.Mesh(
+      new THREE.SphereGeometry(0.45, 20, 14, 0, Math.PI / 2, 0, Math.PI / 2),
+      new THREE.MeshBasicMaterial({
+        color: '#a855f7',
+        transparent: true,
+        opacity: 0.25,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    octCorner.position.set(c.x, c.y, c.z);
+    this.octadGroup.add(octCorner);
 
     // 2. Cube Diagonals: Isometric Space Diagonal (sqrt(3) @ 35.264 deg) & Face Diagonal (sqrt(2))
     const h = outerEdge * 0.5;
@@ -612,6 +662,489 @@ export class IvmViewport {
     this.upperSpinTet = makeSpinTet(false, '#38bdf8');
     this.lowerSpinTet = makeSpinTet(true, '#fbbf24');
     this.spinGroup.add(this.upperSpinTet, this.lowerSpinTet);
+
+    this.rebuildTriVeca(c);
+    this.rebuildMatterAntimatter(c, isBalanced);
+    this.rebuildBipyramid16Axis(c);
+    this.rebuildGyroBipyramid(c);
+    this.rebuildPenAxis(c, state.penTiltDeg, state.penInverted);
+    this.rebuildSightCones(c, isBalanced);
+    this.rebuildHarmonics36(c, isBalanced);
+  }
+
+  /**
+   * Builds the Tri-Veca (Triquetra 6|6|6): 3 overlapping 3D spheres (radius R = center-to-center
+   * distance so each sphere's surface passes through the other two centers), each enclosed
+   * inside its own locally aligned cube with 6 directional vectors (+-X, +-Y, +-Z = 18 total).
+   */
+  private rebuildTriVeca(c: { x: number; y: number; z: number }): void {
+    this.disposeGroupChildren(this.triVecaGroup);
+    const triColors = ['#f59e0b', '#38bdf8', '#fb7185'];
+    const sphereR = 0.84;
+    const offsetR = sphereR / Math.sqrt(3); // Guarantees distance between any two centers == sphereR
+
+    for (let i = 0; i < 3; i++) {
+      const ang = (i * 2 * Math.PI) / 3 + Math.PI / 6;
+      const cx = c.x + Math.cos(ang) * offsetR;
+      const cz = c.z + Math.sin(ang) * offsetR;
+      const color = triColors[i];
+
+      const localGroup = new THREE.Group();
+      localGroup.position.set(cx, c.y, cz);
+      localGroup.rotation.y = ang;
+
+      // 1. True 3D Sphere (translucent shell + 3 orthogonal great-circle meridians)
+      const sphereMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(sphereR, 32, 24),
+        new THREE.MeshStandardMaterial({
+          color,
+          transparent: true,
+          opacity: 0.16,
+          roughness: 0.25,
+          metalness: 0.1,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      );
+      localGroup.add(sphereMesh);
+
+      const sphereWire = new THREE.Mesh(
+        new THREE.SphereGeometry(sphereR, 16, 12),
+        new THREE.MeshBasicMaterial({
+          color,
+          wireframe: true,
+          transparent: true,
+          opacity: 0.18,
+        }),
+      );
+      localGroup.add(sphereWire);
+
+      // 3 orthogonal great circles (XY, XZ, YZ) around the sphere
+      const makeGreatCircle = (plane: 'xy' | 'xz' | 'yz') => {
+        const pts: THREE.Vector3[] = [];
+        for (let s = 0; s <= 64; s++) {
+          const a = (s / 64) * Math.PI * 2;
+          const ca = Math.cos(a) * sphereR;
+          const sa = Math.sin(a) * sphereR;
+          pts.push(
+            plane === 'xy'
+              ? new THREE.Vector3(ca, sa, 0)
+              : plane === 'xz'
+                ? new THREE.Vector3(ca, 0, sa)
+                : new THREE.Vector3(0, ca, sa),
+          );
+        }
+        return new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints(pts),
+          new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.72 }),
+        );
+      };
+      localGroup.add(makeGreatCircle('xy'), makeGreatCircle('xz'), makeGreatCircle('yz'));
+
+      // Sphere center marker
+      localGroup.add(
+        new THREE.Mesh(
+          new THREE.SphereGeometry(0.055, 14, 14),
+          new THREE.MeshBasicMaterial({ color }),
+        ),
+      );
+
+      // 2. Enclosing Cube of edge 2 * sphereR aligned to this sphere's local axes + 6 vectors
+      const cubeEdge = sphereR * 2;
+      const cubeEdges = new THREE.EdgesGeometry(new THREE.BoxGeometry(cubeEdge, cubeEdge, cubeEdge));
+      localGroup.add(
+        new THREE.LineSegments(
+          cubeEdges,
+          new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.55 }),
+        ),
+      );
+
+      const vecLen = sphereR * 1.18;
+      const axes6 = [
+        new THREE.Vector3(vecLen, 0, 0),
+        new THREE.Vector3(-vecLen, 0, 0),
+        new THREE.Vector3(0, vecLen, 0),
+        new THREE.Vector3(0, -vecLen, 0),
+        new THREE.Vector3(0, 0, vecLen),
+        new THREE.Vector3(0, 0, -vecLen),
+      ];
+      for (const tip of axes6) {
+        localGroup.add(
+          new THREE.Line(
+            new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), tip]),
+            new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.85 }),
+          ),
+        );
+      }
+
+      this.triVecaGroup.add(localGroup);
+    }
+  }
+
+  /**
+   * Builds the Matter vs. Anti-Matter parallel Kalachakra quadrants, Black Sun Zero Point,
+   * 12 Vector Crossing Points (highlighting 2, 5, 8, 11), and 157.5 deg unification spiral.
+   */
+  private rebuildMatterAntimatter(c: { x: number; y: number; z: number }, isBalanced: boolean): void {
+    this.disposeGroupChildren(this.matterAntimatterGroup);
+
+    const buildQuadrant = (
+      offsetX: number,
+      yawDeg: number,
+      tiltDeg: number,
+      innerColor: string,
+      outerColor: string,
+    ) => {
+      const g = new THREE.Group();
+      g.position.set(c.x + offsetX, c.y, c.z);
+      g.rotation.y = yawDeg * DEG_TO_RAD;
+      g.rotation.z = tiltDeg * DEG_TO_RAD;
+
+      const innerEdge = isBalanced ? OCTAD_INNER_BALANCED : OCTAD_INNER_DISTORTED;
+      const outerEdge = OCTAD_OUTER_SQRT2;
+      g.add(
+        new THREE.LineSegments(
+          new THREE.EdgesGeometry(new THREE.BoxGeometry(innerEdge, innerEdge, innerEdge)),
+          new THREE.LineBasicMaterial({ color: innerColor, transparent: true, opacity: 0.92 }),
+        ),
+        new THREE.LineSegments(
+          new THREE.EdgesGeometry(new THREE.BoxGeometry(outerEdge, outerEdge, outerEdge)),
+          new THREE.LineBasicMaterial({ color: outerColor, transparent: true, opacity: 0.72 }),
+        ),
+      );
+      return g;
+    };
+
+    if (isBalanced) {
+      // Synchronized: Matter (0 deg) & Anti-Matter (45 deg parallel) share Zero Point
+      this.matterAntimatterGroup.add(buildQuadrant(0, 0, 0, '#fbbf24', '#f59e0b'));
+      this.matterAntimatterGroup.add(buildQuadrant(0, 45, 0, '#22d3ee', '#818cf8'));
+
+      // Black Sun Zero Point + pure emerald/green ray corona
+      const blackSun = new THREE.Mesh(
+        new THREE.SphereGeometry(0.16, 24, 24),
+        new THREE.MeshStandardMaterial({ color: '#05070e', roughness: 0.15, metalness: 0.9 }),
+      );
+      blackSun.position.set(c.x, c.y, c.z);
+      this.matterAntimatterGroup.add(blackSun);
+
+      const coronaPts: THREE.Vector3[] = [];
+      for (let s = 0; s <= 64; s++) {
+        const a = (s / 64) * Math.PI * 2;
+        coronaPts.push(new THREE.Vector3(c.x + Math.cos(a) * 0.25, c.y, c.z + Math.sin(a) * 0.25));
+      }
+      this.matterAntimatterGroup.add(
+        new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints(coronaPts),
+          new THREE.LineBasicMaterial({ color: '#34d399', transparent: true, opacity: 0.95 }),
+        ),
+      );
+
+      // Dual 157.5-deg unification spirals (Matter + Anti-Matter harmonic bridge)
+      for (let arm = 0; arm < 2; arm++) {
+        const spiralPts: THREE.Vector3[] = [];
+        const basePhase = arm * Math.PI;
+        const stepRad = 157.5 * DEG_TO_RAD;
+        for (let t = 0; t <= 48; t++) {
+          const frac = t / 48;
+          const r = 0.18 + frac * 1.15;
+          const theta = basePhase + frac * stepRad * 2.2;
+          const yLift = (arm === 0 ? 1 : -1) * Math.sin(frac * Math.PI) * 0.32;
+          spiralPts.push(new THREE.Vector3(c.x + Math.cos(theta) * r, c.y + yLift, c.z + Math.sin(theta) * r));
+        }
+        this.matterAntimatterGroup.add(
+          new THREE.Line(
+            new THREE.BufferGeometry().setFromPoints(spiralPts),
+            new THREE.LineBasicMaterial({
+              color: arm === 0 ? '#fde047' : '#34d399',
+              transparent: true,
+              opacity: 0.9,
+            }),
+          ),
+        );
+      }
+    } else {
+      // Distorted / Separated: Matter & Anti-Matter quadrants split apart with 26.57 / 30 deg shift
+      this.matterAntimatterGroup.add(buildQuadrant(-0.78, 0, -23.4, '#fbbf24', '#f59e0b'));
+      this.matterAntimatterGroup.add(buildQuadrant(0.78, 26.57, 23.4, '#22d3ee', '#fb7185'));
+      // Separation barrier line between quadrants
+      this.matterAntimatterGroup.add(
+        new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints([
+            new THREE.Vector3(c.x, c.y - 1.1, c.z),
+            new THREE.Vector3(c.x, c.y + 1.1, c.z),
+          ]),
+          new THREE.LineBasicMaterial({ color: '#fb7185', transparent: true, opacity: 0.85 }),
+        ),
+      );
+    }
+
+    // 12 Vector Crossing Points around equator (highlighting 2, 5, 8, 11)
+    const ringR = 1.48;
+    const eqPts: THREE.Vector3[] = [];
+    for (let s = 0; s <= 72; s++) {
+      const a = (s / 72) * Math.PI * 2;
+      eqPts.push(new THREE.Vector3(c.x + Math.cos(a) * ringR, c.y, c.z + Math.sin(a) * ringR));
+    }
+    this.matterAntimatterGroup.add(
+      new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints(eqPts),
+        new THREE.LineBasicMaterial({ color: '#475569', transparent: true, opacity: 0.65 }),
+      ),
+    );
+    const keyNodes = new Set([2, 5, 8, 11]);
+    for (let idx = 1; idx <= 12; idx++) {
+      const angle = ((idx - 1) * 30) * DEG_TO_RAD + (isBalanced ? 0 : 26.57 * DEG_TO_RAD * 0.25);
+      const isKey = keyNodes.has(idx);
+      const nodeMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(isKey ? 0.065 : 0.038, 12, 12),
+        new THREE.MeshBasicMaterial({ color: isKey ? (isBalanced ? '#34d399' : '#fb7185') : '#94a3b8' }),
+      );
+      nodeMesh.position.set(c.x + Math.cos(angle) * ringR, c.y, c.z + Math.sin(angle) * ringR);
+      this.matterAntimatterGroup.add(nodeMesh);
+    }
+  }
+
+  /** Builds the Pentagonal Bipyramid (108 deg pentagon / 36 deg pentagram) + 16-Axis (22.5 deg) ring. */
+  private rebuildBipyramid16Axis(c: { x: number; y: number; z: number }): void {
+    this.disposeGroupChildren(this.bipyramid16AxisGroup);
+    const pentR = 1.08;
+    const apexH = 1.25;
+    const topApex = new THREE.Vector3(c.x, c.y + apexH, c.z);
+    const botApex = new THREE.Vector3(c.x, c.y - apexH, c.z);
+    const pentVerts: THREE.Vector3[] = [];
+
+    for (let i = 0; i < 5; i++) {
+      const a = (i * 2 * Math.PI) / 5 - Math.PI / 2;
+      pentVerts.push(new THREE.Vector3(c.x + Math.cos(a) * pentR, c.y, c.z + Math.sin(a) * pentR));
+    }
+
+    // Equatorial pentagon + pyramidal edges to upper & lower apices
+    for (let i = 0; i < 5; i++) {
+      const v0 = pentVerts[i];
+      const v1 = pentVerts[(i + 1) % 5];
+      const starNext = pentVerts[(i + 2) % 5];
+      this.bipyramid16AxisGroup.add(
+        new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints([v0, v1]),
+          new THREE.LineBasicMaterial({ color: '#c084fc', transparent: true, opacity: 0.95 }),
+        ),
+        new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints([v0, starNext]),
+          new THREE.LineBasicMaterial({ color: '#f472b6', transparent: true, opacity: 0.75 }),
+        ),
+        new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints([topApex, v0]),
+          new THREE.LineBasicMaterial({ color: '#a855f7', transparent: true, opacity: 0.85 }),
+        ),
+        new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints([botApex, v0]),
+          new THREE.LineBasicMaterial({ color: '#a855f7', transparent: true, opacity: 0.85 }),
+        ),
+      );
+    }
+
+    // 16-Axis Compass Ticks (22.5 deg apart)
+    for (let i = 0; i < 16; i++) {
+      const a = i * 22.5 * DEG_TO_RAD;
+      const inner = new THREE.Vector3(c.x + Math.cos(a) * 1.22, c.y, c.z + Math.sin(a) * 1.22);
+      const outer = new THREE.Vector3(c.x + Math.cos(a) * 1.46, c.y, c.z + Math.sin(a) * 1.46);
+      this.bipyramid16AxisGroup.add(
+        new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints([inner, outer]),
+          new THREE.LineBasicMaterial({
+            color: i % 2 === 0 ? '#38bdf8' : '#64748b',
+            transparent: true,
+            opacity: 0.85,
+          }),
+        ),
+      );
+    }
+  }
+
+  /**
+   * Builds the Bi-Gyroelongated Square Bipyramid (two twisted square antiprism bands
+   * rotated by 22.5 deg for 16-axis alignment, capped by upper and lower pyramids).
+   */
+  private rebuildGyroBipyramid(c: { x: number; y: number; z: number }): void {
+    this.disposeGroupChildren(this.gyroBipyramidGroup);
+    const ringR = 0.86;
+    const rings: THREE.Vector3[][] = [];
+    const ringSpecs = [
+      { y: 0.62, twistDeg: 0 },
+      { y: 0.0, twistDeg: 22.5 },
+      { y: -0.62, twistDeg: 45 },
+    ];
+    for (const spec of ringSpecs) {
+      const pts: THREE.Vector3[] = [];
+      for (let i = 0; i < 4; i++) {
+        const a = (i * 90 + spec.twistDeg) * DEG_TO_RAD;
+        pts.push(new THREE.Vector3(c.x + Math.cos(a) * ringR, c.y + spec.y, c.z + Math.sin(a) * ringR));
+      }
+      rings.push(pts);
+    }
+    const topApex = new THREE.Vector3(c.x, c.y + 1.38, c.z);
+    const botApex = new THREE.Vector3(c.x, c.y - 1.38, c.z);
+
+    const triPositions: number[] = [];
+    const pushTri = (a: THREE.Vector3, b: THREE.Vector3, d: THREE.Vector3) => {
+      triPositions.push(a.x, a.y, a.z, b.x, b.y, b.z, d.x, d.y, d.z);
+    };
+
+    for (let i = 0; i < 4; i++) {
+      const n = (i + 1) % 4;
+      pushTri(topApex, rings[0][i], rings[0][n]);
+      pushTri(rings[0][i], rings[1][i], rings[0][n]);
+      pushTri(rings[0][n], rings[1][i], rings[1][n]);
+      pushTri(rings[1][i], rings[2][i], rings[1][n]);
+      pushTri(rings[1][n], rings[2][i], rings[2][n]);
+      pushTri(botApex, rings[2][n], rings[2][i]);
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(triPositions, 3));
+    geo.computeVertexNormals();
+    this.gyroBipyramidGroup.add(
+      new THREE.Mesh(
+        geo,
+        new THREE.MeshStandardMaterial({
+          color: '#06b6d4',
+          transparent: true,
+          opacity: 0.2,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      ),
+      new THREE.LineSegments(
+        new THREE.EdgesGeometry(geo, 10),
+        new THREE.LineBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.85 }),
+      ),
+    );
+  }
+
+  /**
+   * Builds "The Pen Analogy" Axis Staff: North Pole cone tip, South Pole base,
+   * tilt orientation, 180-deg vector inversion, and horizontal mirror plane.
+   */
+  private rebuildPenAxis(
+    c: { x: number; y: number; z: number },
+    tiltDeg: number,
+    inverted: boolean,
+  ): void {
+    this.disposeGroupChildren(this.penAxisGroup);
+    const pivot = new THREE.Group();
+    pivot.position.set(c.x, c.y, c.z);
+    pivot.rotation.z = -(tiltDeg + (inverted ? 180 : 0)) * DEG_TO_RAD;
+
+    const shaft = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.032, 0.032, 2.5, 14),
+      new THREE.MeshStandardMaterial({ color: '#f8fafc', metalness: 0.35, roughness: 0.3 }),
+    );
+    const northCone = new THREE.Mesh(
+      new THREE.ConeGeometry(0.11, 0.34, 16),
+      new THREE.MeshStandardMaterial({ color: '#38bdf8', emissive: '#0284c7', emissiveIntensity: 0.4 }),
+    );
+    northCone.position.y = 1.42;
+
+    const southCap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.09, 0.09, 0.16, 16),
+      new THREE.MeshStandardMaterial({ color: '#f59e0b', emissive: '#b45309', emissiveIntensity: 0.35 }),
+    );
+    southCap.position.y = -1.32;
+
+    const nexus = new THREE.Mesh(
+      new THREE.SphereGeometry(0.09, 16, 16),
+      new THREE.MeshBasicMaterial({ color: '#34d399' }),
+    );
+    pivot.add(shaft, northCone, southCap, nexus);
+    this.penAxisGroup.add(pivot);
+
+    // Hyperbolic horizontal reflective ring
+    const planeRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.55, 1.35, 48),
+      new THREE.MeshBasicMaterial({
+        color: '#64748b',
+        transparent: true,
+        opacity: 0.14,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    planeRing.position.set(c.x, c.y, c.z);
+    planeRing.rotation.x = Math.PI / 2;
+    this.penAxisGroup.add(planeRing);
+  }
+
+  /**
+   * Renders the Biological Proof / Human Sight geometry: 30-deg vertical eye cone (+-15 deg)
+   * and horizontal 126.87 deg (distorted) vs 135 deg (Octad) binocular field arcs.
+   */
+  private rebuildSightCones(c: { x: number; y: number; z: number }, isBalanced: boolean): void {
+    this.disposeGroupChildren(this.sightConesGroup);
+    const r = 1.65;
+
+    // 1. 30-deg Vertical Eye Cone (+-15 deg along +X)
+    const buildSector = (degSpan: number, plane: 'xy' | 'xz', color: string, opacity: number) => {
+      const half = (degSpan * 0.5) * DEG_TO_RAD;
+      const pts: number[] = [];
+      const steps = 28;
+      for (let i = 0; i < steps; i++) {
+        const a0 = -half + (i / steps) * degSpan * DEG_TO_RAD;
+        const a1 = -half + ((i + 1) / steps) * degSpan * DEG_TO_RAD;
+        const p = (a: number) =>
+          plane === 'xy'
+            ? new THREE.Vector3(c.x + Math.cos(a) * r, c.y + Math.sin(a) * r, c.z)
+            : new THREE.Vector3(c.x + Math.cos(a) * r, c.y, c.z + Math.sin(a) * r);
+        const p0 = p(a0);
+        const p1 = p(a1);
+        pts.push(c.x, c.y, c.z, p0.x, p0.y, p0.z, p1.x, p1.y, p1.z);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+      g.computeVertexNormals();
+      return new THREE.Mesh(
+        g,
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false }),
+      );
+    };
+
+    this.sightConesGroup.add(buildSector(30, 'xy', '#38bdf8', 0.24));
+    this.sightConesGroup.add(buildSector(126.87, 'xz', '#fb7185', isBalanced ? 0.12 : 0.26));
+    this.sightConesGroup.add(buildSector(135, 'xz', '#34d399', isBalanced ? 0.24 : 0.08));
+  }
+
+  /**
+   * Builds the 36 Chromatic Subharmonic Rings (12 subharmonics x 3 dimensions):
+   * aligned radially in Balanced Octad mode, or 30-deg phase-shifted in Distorted mode.
+   */
+  private rebuildHarmonics36(c: { x: number; y: number; z: number }, isBalanced: boolean): void {
+    this.disposeGroupChildren(this.harmonics36Group);
+    const radii = [0.72, 1.04, 1.36];
+    const colors = ['#fbbf24', '#38bdf8', '#c084fc'];
+
+    radii.forEach((rad, dimIdx) => {
+      const phase = isBalanced ? 0 : dimIdx * 30 * DEG_TO_RAD;
+      const ringPts: THREE.Vector3[] = [];
+      for (let s = 0; s <= 64; s++) {
+        const a = (s / 64) * Math.PI * 2;
+        ringPts.push(new THREE.Vector3(c.x + Math.cos(a) * rad, c.y + (dimIdx - 1) * 0.22, c.z + Math.sin(a) * rad));
+      }
+      this.harmonics36Group.add(
+        new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints(ringPts),
+          new THREE.LineBasicMaterial({ color: colors[dimIdx], transparent: true, opacity: 0.55 }),
+        ),
+      );
+      for (let k = 0; k < 12; k++) {
+        const a = (k * 30) * DEG_TO_RAD + phase;
+        const dot = new THREE.Mesh(
+          new THREE.SphereGeometry(0.042, 10, 10),
+          new THREE.MeshBasicMaterial({ color: colors[dimIdx] }),
+        );
+        dot.position.set(c.x + Math.cos(a) * rad, c.y + (dimIdx - 1) * 0.22, c.z + Math.sin(a) * rad);
+        this.harmonics36Group.add(dot);
+      }
+    });
   }
 
   private disposeGroupChildren(group: THREE.Group): void {

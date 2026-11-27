@@ -5,6 +5,9 @@ export type IvmPreset =
   | 'vector-equilibrium'
   | 'stella-octangula'
   | 'octad-dual-cube'
+  | 'tri-veca-matrix'
+  | 'matter-antimatter'
+  | 'gyro-bipyramid'
   | 'tetrahedron'
   | 'octahedron'
   | 'octet-truss'
@@ -82,4 +85,11 @@ export interface LayerVisibility {
   cartesianRef: boolean;
   octadDualCube: boolean;
   cubeDiagonals: boolean;
+  triVeca: boolean;
+  matterAntimatter: boolean;
+  bipyramid16Axis: boolean;
+  gyroBipyramid: boolean;
+  penAxis: boolean;
+  sightCones: boolean;
+  harmonics36: boolean;
 }

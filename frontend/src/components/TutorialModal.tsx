@@ -7,7 +7,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import type {
   IvmPreset,
   LayerVisibility,
@@ -16,6 +16,7 @@ import type {
   SliceAxis,
   SpinPreset,
 } from '../ivm/types';
+import { evaluateAlchemology } from '../math/tesseract4d';
 
 export interface GuidedDemoConfig {
   preset?: IvmPreset;
@@ -81,8 +82,20 @@ const CHAPTERS: Chapter[] = [
     subtitle: '1 : √2 nesting, 270° corners & 34:21 spin',
   },
   {
-    id: 'glossary',
+    id: 'parallels',
     badge: '07',
+    title: 'Tri-Veca & Matter / Anti-Matter',
+    subtitle: '6|6|6 Triquetra, Black Sun & 157.5° spiral',
+  },
+  {
+    id: 'alchemology',
+    badge: '08',
+    title: '4D Tesseract, Sight & Alchemology',
+    subtitle: 'Pen inversion, 30° cone, 0.1388 & 270.666',
+  },
+  {
+    id: 'glossary',
+    badge: '09',
     title: 'Glossary & Further Reading',
     subtitle: 'Plain-English cheat sheet & links',
   },
@@ -137,6 +150,14 @@ const GLOSSARY_ITEMS: { term: string; meaning: string }[] = [
     term: 'Cube Face vs. Space Diagonal',
     meaning: 'Across one face of a unit cube is √2 (1.4142); straight through the cube’s center corner-to-corner is √3 (1.7321, tilted 35.264°).',
   },
+  {
+    term: 'Tri-Veca (Triquetra 6|6|6)',
+    meaning: 'Three overlapping 3D spheres (each surface passing through the other two centers), each enclosed in its own aligned cube with 6 directions (±X, ±Y, ±Z) = 18 vectors.',
+  },
+  {
+    term: 'Matter vs. Anti-Matter Parallels',
+    meaning: 'Two nested Kalachakra quadrants that run 45° parallel through the Zero Point (157.5° unification spiral) or split under a 26.57°/30° tilt.',
+  },
 ];
 
 const REFERENCE_LINKS: { label: string; url: string; note: string }[] = [
@@ -184,6 +205,8 @@ const REFERENCE_LINKS: { label: string; url: string; note: string }[] = [
 
 export function TutorialModal({ open, onClose, onApplyDemo }: TutorialModalProps) {
   const [activeIdx, setActiveIdx] = useState(0);
+  const [alchemInput, setAlchemInput] = useState('EDWARD');
+  const alchemResult = useMemo(() => evaluateAlchemology(alchemInput), [alchemInput]);
 
   if (!open) return null;
 
@@ -662,6 +685,237 @@ export function TutorialModal({ open, onClose, onApplyDemo }: TutorialModalProps
                     }
                   >
                     <Sparkles size={14} /> Compare 0.9428 Tilted Dimetric
+                  </button>
+                </div>
+              </>
+            )}
+
+            {chapter.id === 'parallels' && (
+              <>
+                <p>
+                  Beyond single cubes, Edward Radev’s diagrams model how three interlocked cubic frames
+                  and two parallel field quadrants interact:
+                </p>
+
+                <div className="concept-cards two-col">
+                  <div className="concept-card amber">
+                    <strong>Tri-Veca (Triquetra 6 | 6 | 6)</strong>
+                    <span>
+                      Three overlapping <strong>3D spheres</strong> arranged so each sphere’s surface
+                      passes through the other two centers (distance = radius), each enclosed inside its
+                      own aligned cube with <strong>6 local directions</strong> (<code>±X, ±Y, ±Z</code>)
+                      for <code>3 × 6 = 18</code> vectors meeting at <code>270°</code> corners.
+                    </span>
+                  </div>
+                  <div className="concept-card cyan">
+                    <strong>Matter &amp; Anti-Matter Parallels</strong>
+                    <span>
+                      In balanced alignment (<code>1 : √2</code>), the <strong>Matter</strong> (amber)
+                      and <strong>Anti-Matter</strong> (cyan) quadrants run <strong>45° parallel</strong>{' '}
+                      through the <strong>Black Sun Zero Point</strong>, intersecting at{' '}
+                      <code>135° / 22.5°</code> to form a <strong>157.5° unification spiral</strong>.
+                    </span>
+                  </div>
+                  <div className="concept-card">
+                    <strong>Distorted Separation (2, 5, 8, 11)</strong>
+                    <span>
+                      When crossing points <code>2, 5, 8, 11</code> lock to a <code>26.57° / 30°</code>{' '}
+                      dimetric shift (<code>0.9428</code> inner ratio), the parallel quadrants split apart
+                      at <code>126.87°</code> instead of synchronizing at the center.
+                    </span>
+                  </div>
+                  <div className="concept-card">
+                    <strong>Pentagonal Bipyramid &amp; 16-Axis</strong>
+                    <span>
+                      A 5-sided equatorial pentagon (<code>108°</code> interior, inscribed{' '}
+                      <code>36°</code> pentagram) capped by upper and lower vertical apices, paired with
+                      16 radial axes spaced every <code>22.5°</code>.
+                    </span>
+                  </div>
+                </div>
+
+                <div className="demo-actions">
+                  <button
+                    type="button"
+                    className="demo-btn primary"
+                    onClick={() =>
+                      runAndPeek({
+                        preset: 'matter-antimatter',
+                        sphereRadius: 0.12,
+                        octadMode: 'balanced',
+                        visibility: {
+                          spheres: true,
+                          struts: false,
+                          tetrahedra: false,
+                          octahedra: false,
+                          matterAntimatter: true,
+                          triVeca: false,
+                          bipyramid16Axis: false,
+                        },
+                      })
+                    }
+                  >
+                    <Play size={14} /> Synchronized Matter / Anti-Matter (157.5° Spiral)
+                  </button>
+                  <button
+                    type="button"
+                    className="demo-btn"
+                    onClick={() =>
+                      runAndPeek({
+                        preset: 'matter-antimatter',
+                        sphereRadius: 0.12,
+                        octadMode: 'distorted',
+                        visibility: {
+                          spheres: false,
+                          struts: false,
+                          tetrahedra: false,
+                          octahedra: false,
+                          matterAntimatter: true,
+                        },
+                      })
+                    }
+                  >
+                    <Sparkles size={14} /> Separated Quadrants (0.9428 Tilt)
+                  </button>
+                  <button
+                    type="button"
+                    className="demo-btn"
+                    onClick={() =>
+                      runAndPeek({
+                        preset: 'tri-veca-matrix',
+                        sphereRadius: 0.14,
+                        visibility: {
+                          spheres: true,
+                          struts: false,
+                          tetrahedra: false,
+                          octahedra: false,
+                          triVeca: true,
+                          matterAntimatter: false,
+                        },
+                      })
+                    }
+                  >
+                    <Play size={14} /> Tri-Veca 6|6|6 (18 Vectors)
+                  </button>
+                  <button
+                    type="button"
+                    className="demo-btn"
+                    onClick={() =>
+                      runAndPeek({
+                        preset: 'octad-dual-cube',
+                        sphereRadius: 0.14,
+                        visibility: {
+                          spheres: true,
+                          struts: true,
+                          bipyramid16Axis: true,
+                          triVeca: false,
+                          matterAntimatter: false,
+                        },
+                      })
+                    }
+                  >
+                    <Sparkles size={14} /> Pentagonal Bipyramid &amp; 16-Axis
+                  </button>
+                </div>
+              </>
+            )}
+
+            {chapter.id === 'alchemology' && (
+              <>
+                <p>
+                  Explore the remaining geometric and numerical models from <em>The Entelechial Self</em>:
+                  the <strong>4D Tesseract</strong>, the <strong>Pen Analogy</strong>,{' '}
+                  <strong>Human Sight Cones</strong>, <strong>36 Subharmonic Rings</strong>, and the{' '}
+                  <strong>Alchemology</strong> Chaldean + Periodic atomic mass mapper.
+                </p>
+
+                <div className="concept-cards two-col">
+                  <div className="concept-card">
+                    <strong>The Pen Analogy &amp; 4D Tesseract</strong>
+                    <span>
+                      A pen’s tip is North and base is South—when vectors invert <code>180°</code>, the
+                      pole flips with it. In 4D, each inner cube corner links via 8 W-struts to an outer{' '}
+                      <code>√2</code> cube; use the <strong>4D W-Rotation</strong> slider to turn it in 4D!
+                    </span>
+                  </div>
+                  <div className="concept-card">
+                    <strong>30° Eye Cone &amp; 36 Harmonics</strong>
+                    <span>
+                      Human eyes track comfortably in a <code>30°</code> vertical cone (matching 30°
+                      dimetric) and <code>126.87°</code> arc vs. the <code>135°</code> Octad arc. Each of
+                      3 dimensions carries 12 subharmonics (<code>12 × 3 = 36</code>).
+                    </span>
+                  </div>
+                  <div className="concept-card amber">
+                    <strong>270.666 &amp; Lithium 0.1388 Bridge</strong>
+                    <span>
+                      <code>270°</code> = <code>90°+90°+90°</code> cube corner octant; <code>.666 = 2/3</code>{' '}
+                      three-plane convergence. Meanwhile <code>√3.5 − √3 = 1.8708 − 1.7320 = 0.1388</code>{' '}
+                      mirrors Lithium’s <code>6.94 × 2 = 13.88</code> harmonic bridge.
+                    </span>
+                  </div>
+                  <div className="concept-card cyan">
+                    <strong>Interactive Chaldean + Atomic Mass Lab</strong>
+                    <input
+                      type="text"
+                      value={alchemInput}
+                      onChange={(e) => setAlchemInput(e.target.value)}
+                      placeholder="Type a word or name..."
+                      className="alchem-input"
+                    />
+                    <div className="alchem-summary">
+                      <span>Chaldean Sum: <strong>{alchemResult.chaldeanSum}</strong></span>
+                      <span>Atomic Mass: <strong>{alchemResult.atomicMassTotal.toFixed(4)}</strong></span>
+                    </div>
+                    <div className="alchem-chips">
+                      {alchemResult.entries.slice(0, 12).map((item, idx) => (
+                        <span key={`${item.char}-${idx}`} className="alchem-chip">
+                          {item.char}→{item.chaldean} ({item.symbol} {item.mass})
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="demo-actions">
+                  <button
+                    type="button"
+                    className="demo-btn primary"
+                    onClick={() =>
+                      runAndPeek({
+                        preset: 'gyro-bipyramid',
+                        sphereRadius: 0.14,
+                        visibility: {
+                          spheres: true,
+                          struts: false,
+                          gyroBipyramid: true,
+                          bipyramid16Axis: true,
+                          octadDualCube: false,
+                        },
+                      })
+                    }
+                  >
+                    <Play size={14} /> Bi-Gyroelongated Square Bipyramid
+                  </button>
+                  <button
+                    type="button"
+                    className="demo-btn"
+                    onClick={() =>
+                      runAndPeek({
+                        preset: 'octad-dual-cube',
+                        sphereRadius: 0.12,
+                        visibility: {
+                          spheres: false,
+                          struts: false,
+                          octadDualCube: true,
+                          penAxis: true,
+                          sightCones: true,
+                          harmonics36: true,
+                        },
+                      })
+                    }
+                  >
+                    <Sparkles size={14} /> Pen Axis, 30°/135° Sight Arcs &amp; 36 Rings
                   </button>
                 </div>
               </>

@@ -1,4 +1,4 @@
-import { BookOpen } from 'lucide-react';
+import { BookOpen, SlidersHorizontal } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type * as THREE from 'three';
 import { ControlSidebar } from './components/ControlSidebar';
@@ -54,6 +54,13 @@ export function App() {
     cartesianRef: false,
     octadDualCube: false,
     cubeDiagonals: false,
+    triVeca: false,
+    matterAntimatter: false,
+    bipyramid16Axis: false,
+    gyroBipyramid: false,
+    penAxis: false,
+    sightCones: false,
+    harmonics36: false,
   });
 
   const [sliceAxis, setSliceAxis] = useState<SliceAxis>('none');
@@ -71,6 +78,9 @@ export function App() {
   const [angleUnit, setAngleUnit] = useState<AngleUnit>('deg');
   const [octadMode, setOctadMode] = useState<OctadProportionMode>('balanced');
   const [spinPreset, setSpinPreset] = useState<SpinPreset>('off');
+  const [tesseractWAngleDeg, setTesseractWAngleDeg] = useState<number>(0);
+  const [penTiltDeg, setPenTiltDeg] = useState<number>(0);
+  const [penInverted, setPenInverted] = useState<boolean>(false);
   const [hudVisible, setHudVisible] = useState<boolean>(true);
 
   const [tool, setTool] = useState<BuilderTool>('inspect');
@@ -78,6 +88,7 @@ export function App() {
   const [hoveredNode, setHoveredNode] = useState<IvmNode | null>(null);
   const [autoRotate, setAutoRotate] = useState<boolean>(true);
   const [tutorialOpen, setTutorialOpen] = useState<boolean>(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
 
   const structure: IvmStructure = useMemo(() => {
     if (customCoords) {
@@ -192,6 +203,9 @@ export function App() {
         autoRotate,
         octadMode,
         spinPreset,
+        tesseractWAngleDeg,
+        penTiltDeg,
+        penInverted,
       },
       recenterNextRef.current,
     );
@@ -209,6 +223,9 @@ export function App() {
     autoRotate,
     octadMode,
     spinPreset,
+    tesseractWAngleDeg,
+    penTiltDeg,
+    penInverted,
   ]);
 
   const handleUndo = useCallback(() => {
@@ -243,6 +260,38 @@ export function App() {
         ...v,
         octadDualCube: true,
         cubeDiagonals: true,
+        triVeca: false,
+        matterAntimatter: false,
+        tetrahedra: false,
+        octahedra: false,
+      }));
+    } else if (nextPreset === 'tri-veca-matrix') {
+      setVisibility((v) => ({
+        ...v,
+        triVeca: true,
+        matterAntimatter: false,
+        octadDualCube: false,
+        tetrahedra: false,
+        octahedra: false,
+      }));
+    } else if (nextPreset === 'matter-antimatter') {
+      setVisibility((v) => ({
+        ...v,
+        matterAntimatter: true,
+        triVeca: false,
+        octadDualCube: false,
+        gyroBipyramid: false,
+        tetrahedra: false,
+        octahedra: false,
+      }));
+    } else if (nextPreset === 'gyro-bipyramid') {
+      setVisibility((v) => ({
+        ...v,
+        gyroBipyramid: true,
+        bipyramid16Axis: true,
+        matterAntimatter: false,
+        triVeca: false,
+        octadDualCube: false,
         tetrahedra: false,
         octahedra: false,
       }));
@@ -338,6 +387,14 @@ export function App() {
     if (sliceAxis === 'diagonal' && sliceSingleLayer) {
       return '2D Triangle Sheet (111 Hex): Slicing diagonally reveals flat equilateral triangle sheets that stack into 3D space.';
     }
+    if (visibility.matterAntimatter) {
+      return octadMode === 'balanced'
+        ? 'Matter / Anti-Matter Synchronized: Amber & Cyan Kalachakra quadrants aligned 45° at Black Sun Zero Point with 157.5° unification spiral.'
+        : 'Matter / Anti-Matter Separated: Quadrants split by 26.57° / 30° tilt & 0.9428 compression, blocking Zero-Point synchronization.';
+    }
+    if (visibility.triVeca) {
+      return 'Tri-Veca (6 | 6 | 6): 3 overlapping 3D spheres (center distance = radius), each inside its own cube × 6 directions = 18 vectors.';
+    }
     if (visibility.octadDualCube) {
       return octadMode === 'balanced'
         ? 'Octad Dual-Cube (1 : √2 @ 45°): Inner unit cube nested inside √2 outer cube with 22.5°/45°/135° symmetry & √3 space diagonal.'
@@ -366,6 +423,8 @@ export function App() {
     sliceAxis,
     sliceSingleLayer,
     visibility.octadDualCube,
+    visibility.triVeca,
+    visibility.matterAntimatter,
     octadMode,
     projection.mode,
     sphereRadius,
@@ -374,7 +433,16 @@ export function App() {
 
   return (
     <div className="app-shell">
+      {mobileMenuOpen && (
+        <div
+          className="mobile-backdrop"
+          onClick={() => setMobileMenuOpen(false)}
+          aria-hidden="true"
+        />
+      )}
       <ControlSidebar
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
         preset={preset}
         frequency={frequency}
         sphereRadius={sphereRadius}
@@ -390,6 +458,9 @@ export function App() {
         angleUnit={angleUnit}
         octadMode={octadMode}
         spinPreset={spinPreset}
+        tesseractWAngleDeg={tesseractWAngleDeg}
+        penTiltDeg={penTiltDeg}
+        penInverted={penInverted}
         structure={structure}
         selection={selection}
         hoveredNode={hoveredNode}
@@ -398,6 +469,9 @@ export function App() {
         onAngleUnitChange={setAngleUnit}
         onOctadModeChange={setOctadMode}
         onSpinPresetChange={setSpinPreset}
+        onTesseractWAngleChange={setTesseractWAngleDeg}
+        onPenTiltChange={setPenTiltDeg}
+        onPenInvertToggle={() => setPenInverted((p) => !p)}
         onPresetChange={handlePresetChange}
         onFrequencyChange={handleFrequencyChange}
         onSphereRadiusChange={setSphereRadius}
@@ -428,14 +502,24 @@ export function App() {
         <div ref={containerRef} className="canvas-host" />
 
         <div className="viewport-top-left">
-          <button
-            type="button"
-            className="newbie-pill-btn"
-            onClick={() => setTutorialOpen(true)}
-          >
-            <BookOpen size={14} />
-            <span>New here? Read the IVM Beginner Guide</span>
-          </button>
+          <div className="top-left-actions">
+            <button
+              type="button"
+              className="mobile-menu-btn"
+              onClick={() => setMobileMenuOpen(true)}
+            >
+              <SlidersHorizontal size={14} />
+              <span>Controls</span>
+            </button>
+            <button
+              type="button"
+              className="newbie-pill-btn"
+              onClick={() => setTutorialOpen(true)}
+            >
+              <BookOpen size={14} />
+              <span>Beginner Guide</span>
+            </button>
+          </div>
           <div className="insight-banner">{learningInsight}</div>
         </div>
 

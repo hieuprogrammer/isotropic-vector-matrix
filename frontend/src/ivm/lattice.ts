@@ -109,9 +109,12 @@ export function generatePreset(preset: IvmPreset, frequency: number): IvmStructu
       break;
     }
 
-    case 'octad-dual-cube': {
+    case 'octad-dual-cube':
+    case 'tri-veca-matrix':
+    case 'matter-antimatter':
+    case 'gyro-bipyramid': {
       // Centered cubic IVM core in [-1, 1]^3 (13 core Vector Equilibrium spheres +
-      // 8 outer cube corners) paired with the 1 : sqrt(2) Dual-Cube & Diagonals overlay
+      // 8 outer cube corners) paired with Octad, Tri-Veca 6|6|6, or Matter/Anti-Matter overlays
       for (let ix = -1; ix <= 1; ix++) {
         for (let iy = -1; iy <= 1; iy++) {
           for (let iz = -1; iz <= 1; iz++) {

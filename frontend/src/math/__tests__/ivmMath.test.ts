@@ -21,6 +21,7 @@ import {
   quadray,
   quadrayToCartesian,
 } from '../quadray';
+import { buildTesseract3D, evaluateAlchemology } from '../tesseract4d';
 import { distance, equals, length } from '../vec3';
 
 describe('Quadray <-> Cartesian mathematics', () => {
@@ -151,6 +152,31 @@ describe('Isometric & Dimetric Projection Matrix (Stack Overflow #44498366)', ()
     expect(gonToDeg(21)).toBeCloseTo(18.9, 10);
     expect(OCTAD_OUTER_SQRT2).toBeCloseTo(Math.SQRT2, 10);
     expect(OCTAD_INNER_DISTORTED).toBeCloseTo(0.942809, 5);
+  });
+
+  it('generates Tri-Veca and Matter/Anti-Matter core lattice presets cleanly', () => {
+    const tri = generatePreset('tri-veca-matrix', 1);
+    const ma = generatePreset('matter-antimatter', 1);
+    expect(tri.nodes.length).toBeGreaterThanOrEqual(13);
+    expect(ma.nodes.length).toBeGreaterThanOrEqual(13);
+    for (const s of ma.struts) {
+      expect(s.length).toBeCloseTo(1.0, 10);
+    }
+  });
+
+  it('builds a 4D Tesseract with 16 vertices, 32 edges, and 1:sqrt(2) scaling', () => {
+    const t = buildTesseract3D(0, 1.0, Math.SQRT2, 45);
+    expect(t.vertices3D).toHaveLength(16);
+    expect(t.edges).toHaveLength(32);
+    expect(t.edges.filter((e) => e.kind === 'inner')).toHaveLength(12);
+    expect(t.edges.filter((e) => e.kind === 'outer')).toHaveLength(12);
+    expect(t.edges.filter((e) => e.kind === 'w-strut')).toHaveLength(8);
+  });
+
+  it('computes Chaldean + Periodic atomic mass breakdown cleanly', () => {
+    const res = evaluateAlchemology('ASU');
+    expect(res.chaldeanSum).toBe(10);
+    expect(res.atomicMassTotal).toBeCloseTo(1.008 + 6.94 + 12.011, 5);
   });
 
   it('inverts the 4x4 projection matrix and unprojects back onto y = planeY', () => {

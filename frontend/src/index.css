@@ -1015,3 +1015,222 @@ body,
 
 .dot-octadDualCube { background: #34d399; }
 .dot-cubeDiagonals { background: #fbbf24; }
+
+/* New Layer Dots & Mobile Drawer / Responsive Breakpoints */
+.dot-triVeca { background: #fb7185; }
+.dot-matterAntimatter { background: #22d3ee; }
+.dot-bipyramid16Axis { background: #c084fc; }
+
+.brand-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.top-left-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mobile-menu-btn,
+.mobile-close-btn,
+.mobile-backdrop {
+  display: none;
+}
+
+.mobile-menu-btn {
+  pointer-events: auto;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(17, 24, 39, 0.92);
+  backdrop-filter: blur(8px);
+  color: var(--text-main);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+.mobile-close-btn {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  color: var(--text-main);
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+@media (max-width: 960px) {
+  .mobile-menu-btn {
+    display: inline-flex;
+  }
+
+  .mobile-close-btn {
+    display: grid;
+  }
+
+  .mobile-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(4, 7, 13, 0.65);
+    backdrop-filter: blur(3px);
+    z-index: 35;
+  }
+
+  .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: min(350px, 88vw);
+    min-width: 0;
+    z-index: 40;
+    transform: translateX(-105%);
+    transition: transform 0.22s ease;
+    box-shadow: 16px 0 40px rgba(0, 0, 0, 0.55);
+  }
+
+  .sidebar.open {
+    transform: translateX(0);
+  }
+
+  .viewport-top-left {
+    max-width: calc(100vw - 28px);
+  }
+
+  .matrix-hud {
+    top: auto;
+    bottom: 46px;
+    right: 12px;
+  }
+}
+
+@media (max-width: 768px) {
+  .tutorial-backdrop {
+    padding: 10px;
+  }
+
+  .tutorial-modal {
+    max-height: 94vh;
+  }
+
+  .tutorial-body {
+    flex-direction: column;
+  }
+
+  .tutorial-nav {
+    width: 100%;
+    flex-direction: row;
+    overflow-x: auto;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+    padding: 8px;
+    gap: 6px;
+  }
+
+  .tutorial-nav-item {
+    flex: 0 0 auto;
+    min-width: 165px;
+    padding: 7px 9px;
+  }
+
+  .tutorial-content {
+    padding: 14px 16px;
+  }
+
+  .concept-cards,
+  .concept-cards.two-col,
+  .glossary-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .insight-banner {
+    font-size: 10.5px;
+    padding: 5px 8px;
+  }
+
+  .matrix-hud {
+    left: 12px;
+    right: 12px;
+    bottom: 44px;
+    padding: 8px 10px;
+  }
+
+  .matrix-hud-body {
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .matrix-row {
+    grid-template-columns: repeat(4, 34px);
+    font-size: 10px;
+  }
+
+  .basis-viz {
+    transform: scale(0.86);
+    transform-origin: right center;
+  }
+
+  .viewport-footer {
+    left: 10px;
+    right: 10px;
+    bottom: 8px;
+    font-size: 10px;
+  }
+
+  .hud-collapsed-btn {
+    top: auto;
+    bottom: 44px;
+    right: 12px;
+  }
+}
+
+.dot-gyroBipyramid { background: #06b6d4; }
+.dot-penAxis { background: #f8fafc; }
+.dot-sightCones { background: #34d399; }
+.dot-harmonics36 { background: #a855f7; }
+
+.alchem-input {
+  width: 100%;
+  margin-top: 4px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text-main);
+  font-size: 12px;
+}
+
+.alchem-summary {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  margin-top: 4px;
+  color: var(--text-main);
+}
+
+.alchem-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.alchem-chip {
+  font-size: 10px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  color: #cbd5e1;
+}

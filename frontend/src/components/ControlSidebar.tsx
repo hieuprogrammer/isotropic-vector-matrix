@@ -12,6 +12,7 @@ import {
   Scissors,
   Trash2,
   Undo2,
+  X,
 } from 'lucide-react';
 import type {
   AngleUnit,
@@ -45,6 +46,9 @@ interface ControlSidebarProps {
   angleUnit: AngleUnit;
   octadMode: OctadProportionMode;
   spinPreset: SpinPreset;
+  tesseractWAngleDeg: number;
+  penTiltDeg: number;
+  penInverted: boolean;
   structure: IvmStructure;
   selection: SelectionInfo | null;
   hoveredNode: IvmNode | null;
@@ -53,6 +57,9 @@ interface ControlSidebarProps {
   onAngleUnitChange: (unit: AngleUnit) => void;
   onOctadModeChange: (mode: OctadProportionMode) => void;
   onSpinPresetChange: (spin: SpinPreset) => void;
+  onTesseractWAngleChange: (deg: number) => void;
+  onPenTiltChange: (deg: number) => void;
+  onPenInvertToggle: () => void;
   onPresetChange: (preset: IvmPreset) => void;
   onFrequencyChange: (freq: number) => void;
   onSphereRadiusChange: (r: number) => void;
@@ -68,12 +75,17 @@ interface ControlSidebarProps {
   onUndo: () => void;
   onResetBuilder: () => void;
   onResetCamera: () => void;
+  mobileOpen?: boolean;
+  onCloseMobile?: () => void;
 }
 
 const PRESET_OPTIONS: { id: IvmPreset; label: string; desc: string }[] = [
   { id: 'vector-equilibrium', label: 'Vector Equilibrium', desc: '12-around-1 cuboctahedron' },
   { id: 'stella-octangula', label: 'Stella Octangula', desc: '1 octahedron + 8 tetrahedra' },
   { id: 'octad-dual-cube', label: 'Octad Dual-Cube', desc: '1 : √2 cubes & 45° diagonals' },
+  { id: 'tri-veca-matrix', label: 'Tri-Veca 6|6|6', desc: '3 spheres, 3 cubes, 18 vectors' },
+  { id: 'matter-antimatter', label: 'Matter / Anti-Matter', desc: '45° parallel & 157.5° spiral' },
+  { id: 'gyro-bipyramid', label: 'Bi-Gyro Bipyramid', desc: '22.5° 16-axis crystal lattice' },
   { id: 'star-matrix-64', label: '64-Tetrahedron Matrix', desc: '8×8 symmetric star lattice' },
   { id: 'tetrahedron', label: 'Tetrahedral Pyramid', desc: 'Frequency-N regular tetrahedron' },
   { id: 'octahedron', label: 'Octahedral Cluster', desc: 'Frequency-N regular octahedron' },
@@ -103,13 +115,23 @@ export function ControlSidebar(props: ControlSidebarProps) {
   const activeInspectNode = hoveredNode ?? selection?.node ?? null;
 
   return (
-    <aside className="sidebar">
+    <aside className={`sidebar ${props.mobileOpen ? 'open' : ''}`}>
       <div className="sidebar-brand">
         <div className="brand-badge">IVM</div>
-        <div>
+        <div className="brand-text">
           <h1>Isotropic Vector Matrix</h1>
           <p>Synergetics Lattice &amp; Projection Engine</p>
         </div>
+        {props.onCloseMobile && (
+          <button
+            type="button"
+            className="mobile-close-btn"
+            onClick={props.onCloseMobile}
+            aria-label="Close controls"
+          >
+            <X size={16} />
+          </button>
+        )}
       </div>
 
       <button
@@ -214,6 +236,13 @@ export function ControlSidebar(props: ControlSidebarProps) {
               ['cartesianRef', 'Cartesian Box'],
               ['octadDualCube', 'Octad Cubes (1:√2)'],
               ['cubeDiagonals', '√2 / √3 Diagonals'],
+              ['triVeca', 'Tri-Veca (6|6|6)'],
+              ['matterAntimatter', 'Matter / Anti-Matter'],
+              ['bipyramid16Axis', '16-Axis Bipyramid'],
+              ['gyroBipyramid', 'Bi-Gyro Bipyramid'],
+              ['penAxis', 'Pen Axis & Poles'],
+              ['sightCones', '30° / 135° Sight Arcs'],
+              ['harmonics36', '36-Harmonic Rings'],
             ] as [keyof LayerVisibility, string][]
           ).map(([key, label]) => (
             <button
@@ -400,6 +429,48 @@ export function ControlSidebar(props: ControlSidebarProps) {
           >
             33⅓ : 11⅔
           </button>
+        </div>
+
+        <div className="slider-row">
+          <label>
+            <span>4D Tesseract W-Rotation</span>
+            <strong>{props.tesseractWAngleDeg.toFixed(0)}°</strong>
+          </label>
+          <input
+            type="range"
+            min={-90}
+            max={90}
+            step={1}
+            value={props.tesseractWAngleDeg}
+            onChange={(e) => props.onTesseractWAngleChange(Number(e.target.value))}
+          />
+        </div>
+
+        <div className="slider-row">
+          <label>
+            <span>Pen Axis Tilt &amp; Inversion</span>
+            <strong>
+              {props.penTiltDeg.toFixed(0)}° {props.penInverted ? '(Flipped)' : ''}
+            </strong>
+          </label>
+          <div className="zoom-row">
+            <input
+              type="range"
+              min={-60}
+              max={60}
+              step={1}
+              value={props.penTiltDeg}
+              onChange={(e) => props.onPenTiltChange(Number(e.target.value))}
+            />
+            <button
+              type="button"
+              className={`mini-btn ${props.penInverted ? 'mini-btn-active' : ''}`}
+              onClick={props.onPenInvertToggle}
+              title="180° Vector Inversion (Flip North/South Poles)"
+            >
+              Invert 180°
+            </button>
+          </div>
         </div>
       </section>
 
