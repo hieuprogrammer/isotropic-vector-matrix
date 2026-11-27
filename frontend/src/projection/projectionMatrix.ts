@@ -35,6 +35,25 @@ export const TRUE_ISOMETRIC_BETA_DEG = 45;
 export const DIMETRIC_2_1_ALPHA_DEG = 30;
 export const DIMETRIC_2_1_BETA_DEG = 45;
 
+/** Classic oblique cabinet projection shear: 45 deg angle at 0.5 depth scale. */
+export const OBLIQUE_CABINET_SX = 0.5 * Math.SQRT1_2;
+export const OBLIQUE_CABINET_SY = 0.5 * Math.SQRT1_2;
+
+/** Octad Dual-Cube inner-to-outer edge proportions relative to outer sqrt(2). */
+export const OCTAD_INNER_BALANCED = 1.0;
+export const OCTAD_INNER_DISTORTED = (2 * Math.SQRT2) / 3; // ~= 0.9428
+export const OCTAD_OUTER_SQRT2 = Math.SQRT2; // ~= 1.4142
+
+/** Converts degrees to gradians (400 gon = 360 deg). */
+export function degToGon(deg: number): number {
+  return deg * (10 / 9);
+}
+
+/** Converts gradians to degrees (1 gon = 0.9 deg). */
+export function gonToDeg(gon: number): number {
+  return gon * 0.9;
+}
+
 const DEG_TO_RAD = Math.PI / 180;
 
 /** Returns canonical angles for a named projection mode, or null for free/custom. */
@@ -46,14 +65,29 @@ export function getPresetAngles(
       return { alphaDeg: TRUE_ISOMETRIC_ALPHA_DEG, betaDeg: TRUE_ISOMETRIC_BETA_DEG };
     case 'dimetric-2-1':
       return { alphaDeg: DIMETRIC_2_1_ALPHA_DEG, betaDeg: DIMETRIC_2_1_BETA_DEG };
+    case 'oblique':
+      return { alphaDeg: 0, betaDeg: 0 };
     default:
       return null;
   }
 }
 
 /**
- * Composes the 4x4 orthographic view-projection matrix following Stack Overflow #44498366:
- *   M = Scale(zoom) * Translate(panX, panY, 0) * Rx(alpha) * Ry(beta)
+ * Builds an oblique projection shear matrix (shifting X and Y by -Z so receding
+ * -Z depth projects up-right at 45 degrees).
+ */
+export function obliqueShearMatrix(sx = OBLIQUE_CABINET_SX, sy = OBLIQUE_CABINET_SY): Mat4 {
+  return [
+    1, 0, 0, 0,
+    0, 1, 0, 0,
+    -sx, -sy, 1, 0,
+    0, 0, 0, 1,
+  ];
+}
+
+/**
+ * Composes the 4x4 orthographic/oblique view-projection matrix following Stack Overflow #44498366:
+ *   M = Scale(zoom) * Translate(panX, panY, 0) * [Shear_oblique] * Rx(alpha) * Ry(beta)
  *
  * Rotating first around Y (yaw beta) and then around X (pitch alpha) transforms
  * world coordinates into view/screen space where X is right, Y is up, and Z is depth.
@@ -62,9 +96,10 @@ export function composeProjectionMatrix(params: ProjectionParams): Mat4 {
   const rx = rotationX(params.alphaDeg * DEG_TO_RAD);
   const ry = rotationY(params.betaDeg * DEG_TO_RAD);
   const rot = multiply(rx, ry);
+  const sheared = params.mode === 'oblique' ? multiply(obliqueShearMatrix(), rot) : rot;
   const pan = translation(params.panX, params.panY, 0);
   const zoom = scaling(params.zoom, params.zoom, 1);
-  return multiply(zoom, multiply(pan, rot));
+  return multiply(zoom, multiply(pan, sheared));
 }
 
 /** Projects a 3D world point through the composed matrix into (x, y, depth). */
@@ -112,11 +147,13 @@ export interface ProjectedBasis {
 export function getProjectedBasisVectors(
   alphaDeg: number,
   betaDeg: number,
+  mode: ProjectionMode = 'custom',
 ): { cartesian: ProjectedBasis[]; quadray: ProjectedBasis[] } {
   const rot = multiply(rotationX(alphaDeg * DEG_TO_RAD), rotationY(betaDeg * DEG_TO_RAD));
+  const mat = mode === 'oblique' ? multiply(obliqueShearMatrix(), rot) : rot;
 
   const projectDir = (dir: Vec3) => {
-    const t = transformDirection(rot, dir);
+    const t = transformDirection(mat, dir);
     return { v: { x: t.x, y: t.y }, depth: t.z };
   };
 

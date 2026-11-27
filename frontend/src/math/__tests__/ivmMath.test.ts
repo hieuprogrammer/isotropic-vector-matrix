@@ -2,9 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { generatePreset } from '../../ivm/lattice';
 import {
   composeProjectionMatrix,
+  degToGon,
   DIMETRIC_2_1_ALPHA_DEG,
   DIMETRIC_2_1_BETA_DEG,
   getProjectedBasisVectors,
+  gonToDeg,
+  OCTAD_INNER_DISTORTED,
+  OCTAD_OUTER_SQRT2,
   projectPoint,
   TRUE_ISOMETRIC_ALPHA_DEG,
   TRUE_ISOMETRIC_BETA_DEG,
@@ -119,6 +123,34 @@ describe('Isometric & Dimetric Projection Matrix (Stack Overflow #44498366)', ()
     const zSlope = Math.abs(cartesian[2].v.y / cartesian[2].v.x);
     expect(xSlope).toBeCloseTo(0.5, 6);
     expect(zSlope).toBeCloseTo(0.5, 6);
+  });
+
+  it('keeps XY face un-distorted and projects receding -Z at 45 deg half-scale in Oblique Cabinet mode', () => {
+    const m = composeProjectionMatrix({
+      mode: 'oblique',
+      alphaDeg: 0,
+      betaDeg: 0,
+      zoom: 1,
+      panX: 0,
+      panY: 0,
+    });
+    const front = projectPoint(m, { x: 1, y: 1, z: 0 });
+    expect(front.x).toBeCloseTo(1, 8);
+    expect(front.y).toBeCloseTo(1, 8);
+
+    const back = projectPoint(m, { x: 0, y: 0, z: -1 });
+    expect(back.x).toBeCloseTo(0.5 * Math.SQRT1_2, 8);
+    expect(back.y).toBeCloseTo(0.5 * Math.SQRT1_2, 8);
+  });
+
+  it('converts degrees <-> gradians accurately and validates Octad 1:sqrt(2) ratios', () => {
+    expect(degToGon(90)).toBeCloseTo(100, 10);
+    expect(degToGon(45)).toBeCloseTo(50, 10);
+    expect(degToGon(30)).toBeCloseTo(33.333333, 5);
+    expect(gonToDeg(34)).toBeCloseTo(30.6, 10);
+    expect(gonToDeg(21)).toBeCloseTo(18.9, 10);
+    expect(OCTAD_OUTER_SQRT2).toBeCloseTo(Math.SQRT2, 10);
+    expect(OCTAD_INNER_DISTORTED).toBeCloseTo(0.942809, 5);
   });
 
   it('inverts the 4x4 projection matrix and unprojects back onto y = planeY', () => {

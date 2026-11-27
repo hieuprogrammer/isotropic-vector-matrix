@@ -1,7 +1,9 @@
+import { BookOpen } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type * as THREE from 'three';
 import { ControlSidebar } from './components/ControlSidebar';
 import { MatrixHud } from './components/MatrixHud';
+import { TutorialModal, type GuidedDemoConfig } from './components/TutorialModal';
 import {
   buildStructureFromCoords,
   generatePreset,
@@ -10,14 +12,17 @@ import {
   pickTetrahedronExtension,
 } from './ivm/lattice';
 import type {
+  AngleUnit,
   BuilderTool,
   IntCoord,
   IvmNode,
   IvmPreset,
   IvmStructure,
   LayerVisibility,
+  OctadProportionMode,
   ProjectionMode,
   SliceAxis,
+  SpinPreset,
 } from './ivm/types';
 import {
   getPresetAngles,
@@ -47,6 +52,8 @@ export function App() {
     octahedra: true,
     quadrayAxes: true,
     cartesianRef: false,
+    octadDualCube: false,
+    cubeDiagonals: false,
   });
 
   const [sliceAxis, setSliceAxis] = useState<SliceAxis>('none');
@@ -61,11 +68,16 @@ export function App() {
     panX: 0,
     panY: 0,
   });
+  const [angleUnit, setAngleUnit] = useState<AngleUnit>('deg');
+  const [octadMode, setOctadMode] = useState<OctadProportionMode>('balanced');
+  const [spinPreset, setSpinPreset] = useState<SpinPreset>('off');
   const [hudVisible, setHudVisible] = useState<boolean>(true);
 
   const [tool, setTool] = useState<BuilderTool>('inspect');
   const [selection, setSelection] = useState<SelectionInfo | null>(null);
   const [hoveredNode, setHoveredNode] = useState<IvmNode | null>(null);
+  const [autoRotate, setAutoRotate] = useState<boolean>(true);
+  const [tutorialOpen, setTutorialOpen] = useState<boolean>(false);
 
   const structure: IvmStructure = useMemo(() => {
     if (customCoords) {
@@ -177,6 +189,9 @@ export function App() {
         projection,
         tool,
         selectedId: selection?.node?.id ?? null,
+        autoRotate,
+        octadMode,
+        spinPreset,
       },
       recenterNextRef.current,
     );
@@ -191,6 +206,9 @@ export function App() {
     projection,
     tool,
     selection,
+    autoRotate,
+    octadMode,
+    spinPreset,
   ]);
 
   const handleUndo = useCallback(() => {
@@ -220,6 +238,15 @@ export function App() {
     setHistory([]);
     setSelection(null);
     setSliceAxis('none');
+    if (nextPreset === 'octad-dual-cube') {
+      setVisibility((v) => ({
+        ...v,
+        octadDualCube: true,
+        cubeDiagonals: true,
+        tetrahedra: false,
+        octahedra: false,
+      }));
+    }
   };
 
   const handleFrequencyChange = (freq: number) => {
@@ -264,11 +291,86 @@ export function App() {
   const handleAnglesChange = (alphaDeg: number, betaDeg: number) => {
     setProjection((prev) => ({
       ...prev,
-      mode: prev.mode === 'perspective' ? 'custom' : 'custom',
+      mode: prev.mode === 'perspective' ? 'custom' : prev.mode === 'oblique' ? 'oblique' : 'custom',
       alphaDeg,
       betaDeg,
     }));
   };
+
+  const handleApplyDemo = (demo: GuidedDemoConfig) => {
+    recenterNextRef.current = true;
+    if (demo.preset !== undefined) {
+      setPreset(demo.preset);
+      setCustomCoords(null);
+      setHistory([]);
+      setSelection(null);
+    }
+    if (demo.frequency !== undefined) {
+      setFrequency(demo.frequency);
+    }
+    if (demo.sphereRadius !== undefined) {
+      setSphereRadius(demo.sphereRadius);
+    }
+    if (demo.visibility) {
+      setVisibility((prev) => ({ ...prev, ...demo.visibility }));
+    }
+    if (demo.sliceAxis !== undefined) {
+      setSliceAxis(demo.sliceAxis);
+    }
+    if (demo.sliceMax !== undefined) {
+      setSliceMax(demo.sliceMax);
+    }
+    if (demo.sliceSingleLayer !== undefined) {
+      setSliceSingleLayer(demo.sliceSingleLayer);
+    }
+    if (demo.projectionMode !== undefined) {
+      handleProjectionModeChange(demo.projectionMode);
+    }
+    if (demo.octadMode !== undefined) {
+      setOctadMode(demo.octadMode);
+    }
+    if (demo.spinPreset !== undefined) {
+      setSpinPreset(demo.spinPreset);
+    }
+  };
+
+  const learningInsight = useMemo(() => {
+    if (sliceAxis === 'diagonal' && sliceSingleLayer) {
+      return '2D Triangle Sheet (111 Hex): Slicing diagonally reveals flat equilateral triangle sheets that stack into 3D space.';
+    }
+    if (visibility.octadDualCube) {
+      return octadMode === 'balanced'
+        ? 'Octad Dual-Cube (1 : √2 @ 45°): Inner unit cube nested inside √2 outer cube with 22.5°/45°/135° symmetry & √3 space diagonal.'
+        : 'Tilted Ratio (0.9428 : √2 @ 26.57°): Compressed inner cube aligned to dimetric angles — switch to 1 : √2 to compare!';
+    }
+    if (projection.mode === 'true-isometric') {
+      return 'True Isometric (45°, 35.26°): All 3 Cartesian axes foreshorten equally (√2/3) and sit 120° apart on screen.';
+    }
+    if (projection.mode === 'dimetric-2-1') {
+      return '2:1 Dimetric (45°, 30°): Classic isometric game angle — edges step 2 pixels across for every 1 pixel up.';
+    }
+    if (projection.mode === 'oblique') {
+      return 'Oblique Cabinet (45°): The front XY plane stays completely flat (1:1) while Z depth shears up-right at 45°.';
+    }
+    if (sphereRadius >= 0.48) {
+      return 'Close-Packed Spheres (R = 0.50): Spheres kiss at exact distance 1.00 — just like stacked oranges or cannonballs.';
+    }
+    if (preset === 'vector-equilibrium') {
+      return 'Vector Equilibrium: 1 central sphere balanced by 12 equidistant neighbors (all struts = 1.00).';
+    }
+    if (preset === 'star-matrix-64') {
+      return '64-Tetrahedron Matrix: 64 equal-edge regular tetrahedra clustered symmetrically around the central equilibrium.';
+    }
+    return 'Explore in 3D: Amber = Tetrahedra (4 faces) · Cyan = Octahedra (8 faces) · Click any sphere to inspect.';
+  }, [
+    sliceAxis,
+    sliceSingleLayer,
+    visibility.octadDualCube,
+    octadMode,
+    projection.mode,
+    sphereRadius,
+    preset,
+  ]);
 
   return (
     <div className="app-shell">
@@ -284,9 +386,18 @@ export function App() {
         projection={projection}
         tool={tool}
         canUndo={history.length > 0}
+        autoRotate={autoRotate}
+        angleUnit={angleUnit}
+        octadMode={octadMode}
+        spinPreset={spinPreset}
         structure={structure}
         selection={selection}
         hoveredNode={hoveredNode}
+        onOpenTutorial={() => setTutorialOpen(true)}
+        onToggleAutoRotate={() => setAutoRotate((r) => !r)}
+        onAngleUnitChange={setAngleUnit}
+        onOctadModeChange={setOctadMode}
+        onSpinPresetChange={setSpinPreset}
         onPresetChange={handlePresetChange}
         onFrequencyChange={handleFrequencyChange}
         onSphereRadiusChange={setSphereRadius}
@@ -315,8 +426,22 @@ export function App() {
 
       <main className="viewport-area">
         <div ref={containerRef} className="canvas-host" />
+
+        <div className="viewport-top-left">
+          <button
+            type="button"
+            className="newbie-pill-btn"
+            onClick={() => setTutorialOpen(true)}
+          >
+            <BookOpen size={14} />
+            <span>New here? Read the IVM Beginner Guide</span>
+          </button>
+          <div className="insight-banner">{learningInsight}</div>
+        </div>
+
         <MatrixHud
           projection={projection}
+          angleUnit={angleUnit}
           visible={hudVisible}
           onToggle={() => setHudVisible((v) => !v)}
         />
@@ -329,6 +454,12 @@ export function App() {
           {customCoords && <span className="modified-badge">Custom Edited Matrix</span>}
         </div>
       </main>
+
+      <TutorialModal
+        open={tutorialOpen}
+        onClose={() => setTutorialOpen(false)}
+        onApplyDemo={handleApplyDemo}
+      />
     </div>
   );
 }

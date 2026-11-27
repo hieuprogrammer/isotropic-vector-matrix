@@ -4,10 +4,15 @@ import type { Vec3 } from '../math/vec3';
 export type IvmPreset =
   | 'vector-equilibrium'
   | 'stella-octangula'
+  | 'octad-dual-cube'
   | 'tetrahedron'
   | 'octahedron'
   | 'octet-truss'
   | 'star-matrix-64';
+
+export type AngleUnit = 'deg' | 'gon';
+export type OctadProportionMode = 'balanced' | 'distorted';
+export type SpinPreset = 'off' | 'octad-34-21' | 'kathara-33-11';
 
 export type CellKind = 'tetrahedron' | 'octahedron';
 
@@ -24,6 +29,7 @@ export type ProjectionMode =
   | 'perspective'
   | 'true-isometric'
   | 'dimetric-2-1'
+  | 'oblique'
   | 'custom';
 
 export interface IntCoord {
@@ -74,4 +80,6 @@ export interface LayerVisibility {
   octahedra: boolean;
   quadrayAxes: boolean;
   cartesianRef: boolean;
+  octadDualCube: boolean;
+  cubeDiagonals: boolean;
 }

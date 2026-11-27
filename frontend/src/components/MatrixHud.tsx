@@ -1,13 +1,16 @@
 import { useMemo } from 'react';
+import type { AngleUnit } from '../ivm/types';
 import { toRowMajorGrid } from '../math/mat4';
 import {
   composeProjectionMatrix,
+  degToGon,
   getProjectedBasisVectors,
   type ProjectionParams,
 } from '../projection/projectionMatrix';
 
 interface MatrixHudProps {
   projection: ProjectionParams;
+  angleUnit: AngleUnit;
   visible: boolean;
   onToggle: () => void;
 }
@@ -16,15 +19,15 @@ interface MatrixHudProps {
  * Floating 2D overlay showing the composed 4x4 projection matrix (SO #44498366)
  * and live 2D projected basis vectors for Cartesian (X,Y,Z) and Quadray (A,B,C,D).
  */
-export function MatrixHud({ projection, visible, onToggle }: MatrixHudProps) {
+export function MatrixHud({ projection, angleUnit, visible, onToggle }: MatrixHudProps) {
   const matrixRows = useMemo(() => {
     const m = composeProjectionMatrix(projection);
     return toRowMajorGrid(m);
   }, [projection]);
 
   const basis = useMemo(
-    () => getProjectedBasisVectors(projection.alphaDeg, projection.betaDeg),
-    [projection.alphaDeg, projection.betaDeg],
+    () => getProjectedBasisVectors(projection.alphaDeg, projection.betaDeg, projection.mode),
+    [projection.alphaDeg, projection.betaDeg, projection.mode],
   );
 
   if (!visible) {
@@ -45,7 +48,9 @@ export function MatrixHud({ projection, visible, onToggle }: MatrixHudProps) {
         <div>
           <span className="hud-title">Projection Matrix</span>
           <span className="hud-subtitle">
-            M = S·T·Rx({projection.alphaDeg.toFixed(1)}°)·Ry({projection.betaDeg.toFixed(1)}°)
+            {angleUnit === 'gon'
+              ? `M = S·T·Rx(${degToGon(projection.alphaDeg).toFixed(2)} gon)·Ry(${degToGon(projection.betaDeg).toFixed(2)} gon)`
+              : `M = S·T·Rx(${projection.alphaDeg.toFixed(1)}°)·Ry(${projection.betaDeg.toFixed(1)}°)`}
           </span>
         </div>
         <button className="icon-btn" onClick={onToggle} title="Hide HUD" type="button">

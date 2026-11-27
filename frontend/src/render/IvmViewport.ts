@@ -6,10 +6,19 @@ import type {
   IvmNode,
   IvmStructure,
   LayerVisibility,
+  OctadProportionMode,
   SliceAxis,
+  SpinPreset,
 } from '../ivm/types';
 import { QUADRAY_BASIS } from '../math/quadray';
-import type { ProjectionParams } from '../projection/projectionMatrix';
+import {
+  OBLIQUE_CABINET_SX,
+  OBLIQUE_CABINET_SY,
+  OCTAD_INNER_BALANCED,
+  OCTAD_INNER_DISTORTED,
+  OCTAD_OUTER_SQRT2,
+  type ProjectionParams,
+} from '../projection/projectionMatrix';
 
 export interface SelectionInfo {
   kind: 'node' | 'cell';
@@ -36,6 +45,9 @@ export interface ViewportRenderState {
   projection: ProjectionParams;
   tool: BuilderTool;
   selectedId: string | null;
+  autoRotate: boolean;
+  octadMode: OctadProportionMode;
+  spinPreset: SpinPreset;
 }
 
 const DEG_TO_RAD = Math.PI / 180;
@@ -63,7 +75,13 @@ export class IvmViewport {
   private octGroup = new THREE.Group();
   private quadrayGroup = new THREE.Group();
   private cartesianGroup = new THREE.Group();
+  private octadGroup = new THREE.Group();
+  private diagonalsGroup = new THREE.Group();
+  private spinGroup = new THREE.Group();
+  private upperSpinTet: THREE.Group | null = null;
+  private lowerSpinTet: THREE.Group | null = null;
   private highlightMesh: THREE.Mesh;
+  private lastFrameMs = performance.now();
 
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
@@ -126,7 +144,15 @@ export class IvmViewport {
     this.scene.add(fillLight);
 
     this.scene.add(this.rootGroup);
-    this.rootGroup.add(this.tetGroup, this.octGroup, this.quadrayGroup, this.cartesianGroup);
+    this.rootGroup.add(
+      this.tetGroup,
+      this.octGroup,
+      this.quadrayGroup,
+      this.cartesianGroup,
+      this.octadGroup,
+      this.diagonalsGroup,
+      this.spinGroup,
+    );
 
     const hlGeo = new THREE.SphereGeometry(0.24, 24, 24);
     const hlMat = new THREE.MeshBasicMaterial({
@@ -156,6 +182,7 @@ export class IvmViewport {
     const prevStructure = this.state?.structure;
     const prevSlice = `${this.state?.sliceAxis}:${this.state?.sliceMax}:${this.state?.sliceSingleLayer}`;
     const prevRadius = this.state?.sphereRadius;
+    const prevOctad = this.state?.octadMode;
     const nextSlice = `${next.sliceAxis}:${next.sliceMax}:${next.sliceSingleLayer}`;
     this.state = next;
 
@@ -167,12 +194,19 @@ export class IvmViewport {
       this.rebuildGeometry(next);
     }
 
+    if (prevStructure !== next.structure || prevOctad !== next.octadMode) {
+      this.rebuildOctadOverlays(next);
+    }
+
     this.tetGroup.visible = next.visibility.tetrahedra;
     this.octGroup.visible = next.visibility.octahedra;
     if (this.spheresMesh) this.spheresMesh.visible = next.visibility.spheres;
     if (this.strutsMesh) this.strutsMesh.visible = next.visibility.struts;
     this.quadrayGroup.visible = next.visibility.quadrayAxes;
     this.cartesianGroup.visible = next.visibility.cartesianRef;
+    this.octadGroup.visible = next.visibility.octadDualCube;
+    this.diagonalsGroup.visible = next.visibility.cubeDiagonals;
+    this.spinGroup.visible = next.spinPreset !== 'off';
 
     this.updateSelectionHighlight(next);
 
@@ -214,12 +248,15 @@ export class IvmViewport {
     if (isPerspective) {
       this.activeCam = this.perspectiveCam;
       this.controls.enabled = true;
+      this.controls.autoRotate = state.autoRotate;
+      this.controls.autoRotateSpeed = 1.4;
       this.controls.update();
       return;
     }
 
     this.activeCam = this.orthoCam;
     this.controls.enabled = false;
+    this.controls.autoRotate = false;
 
     const w = Math.max(this.container.clientWidth, 1);
     const h = Math.max(this.container.clientHeight, 1);
@@ -253,6 +290,17 @@ export class IvmViewport {
     this.orthoCam.position.copy(target).addScaledVector(eyeDir, dist);
     this.orthoCam.up.copy(upDir);
     this.orthoCam.lookAt(target);
+
+    if (projection.mode === 'oblique') {
+      const shear = new THREE.Matrix4().set(
+        1, 0, -OBLIQUE_CABINET_SX, -OBLIQUE_CABINET_SX * dist,
+        0, 1, -OBLIQUE_CABINET_SY, -OBLIQUE_CABINET_SY * dist,
+        0, 0, 1, 0,
+        0, 0, 0, 1,
+      );
+      this.orthoCam.projectionMatrix.multiply(shear);
+      this.orthoCam.projectionMatrixInverse.copy(this.orthoCam.projectionMatrix).invert();
+    }
   }
 
   private handleControlsChange = (): void => {
@@ -481,11 +529,102 @@ export class IvmViewport {
     this.cellMeshMap.clear();
   }
 
+  private rebuildOctadOverlays(state: ViewportRenderState): void {
+    this.disposeGroupChildren(this.octadGroup);
+    this.disposeGroupChildren(this.diagonalsGroup);
+    this.disposeGroupChildren(this.spinGroup);
+    this.upperSpinTet = null;
+    this.lowerSpinTet = null;
+
+    const c = state.structure.center;
+    const isBalanced = state.octadMode === 'balanced';
+    const innerEdge = isBalanced ? OCTAD_INNER_BALANCED : OCTAD_INNER_DISTORTED;
+    const outerEdge = OCTAD_OUTER_SQRT2;
+
+    // 1. Nested Dual Cubes (Inner 1.0 vs Outer sqrt(2) rotated 45 deg or 26.57 deg)
+    const innerGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(innerEdge, innerEdge, innerEdge));
+    const innerMat = new THREE.LineBasicMaterial({
+      color: isBalanced ? '#34d399' : '#fb7185',
+      transparent: true,
+      opacity: 0.9,
+    });
+    const innerWire = new THREE.LineSegments(innerGeo, innerMat);
+    innerWire.position.set(c.x, c.y, c.z);
+    if (!isBalanced) {
+      innerWire.rotation.z = 23.4 * DEG_TO_RAD;
+    }
+    this.octadGroup.add(innerWire);
+
+    const outerGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(outerEdge, outerEdge, outerEdge));
+    const outerMat = new THREE.LineBasicMaterial({
+      color: '#38bdf8',
+      transparent: true,
+      opacity: 0.85,
+    });
+    const outerWire = new THREE.LineSegments(outerGeo, outerMat);
+    outerWire.position.set(c.x, c.y, c.z);
+    outerWire.rotation.y = (isBalanced ? 45 : 26.57) * DEG_TO_RAD;
+    this.octadGroup.add(outerWire);
+
+    // 2. Cube Diagonals: Isometric Space Diagonal (sqrt(3) @ 35.264 deg) & Face Diagonal (sqrt(2))
+    const h = outerEdge * 0.5;
+    const makeDiagLine = (p1: THREE.Vector3, p2: THREE.Vector3, color: string) => {
+      const geo = new THREE.BufferGeometry().setFromPoints([
+        p1.clone().add(new THREE.Vector3(c.x, c.y, c.z)),
+        p2.clone().add(new THREE.Vector3(c.x, c.y, c.z)),
+      ]);
+      return new THREE.Line(geo, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.95 }));
+    };
+    // Space diagonal (AC' = sqrt(3))
+    this.diagonalsGroup.add(makeDiagLine(new THREE.Vector3(-h, -h, -h), new THREE.Vector3(h, h, h), '#fbbf24'));
+    this.diagonalsGroup.add(makeDiagLine(new THREE.Vector3(h, -h, -h), new THREE.Vector3(-h, h, h), '#f59e0b'));
+    // Face diagonal (sqrt(2)) & Vertical Axis (Staff)
+    this.diagonalsGroup.add(makeDiagLine(new THREE.Vector3(-h, -h, 0), new THREE.Vector3(h, h, 0), '#38bdf8'));
+    this.diagonalsGroup.add(makeDiagLine(new THREE.Vector3(0, -h * 1.6, 0), new THREE.Vector3(0, h * 1.6, 0), '#f8fafc'));
+
+    // 3. Counter-rotating Dual Tetrahedra (34:21 gon vs 33.33:11.67 gon)
+    const makeSpinTet = (invertY: boolean, color: string) => {
+      const g = new THREE.Group();
+      g.position.set(c.x, c.y, c.z);
+      const r = outerEdge * 0.62;
+      const tetGeo = new THREE.TetrahedronGeometry(r, 0);
+      if (invertY) {
+        tetGeo.rotateX(Math.PI);
+      }
+      const mesh = new THREE.Mesh(
+        tetGeo,
+        new THREE.MeshStandardMaterial({
+          color,
+          transparent: true,
+          opacity: 0.2,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        }),
+      );
+      const wire = new THREE.LineSegments(
+        new THREE.EdgesGeometry(tetGeo),
+        new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.9 }),
+      );
+      g.add(mesh, wire);
+      return g;
+    };
+
+    this.upperSpinTet = makeSpinTet(false, '#38bdf8');
+    this.lowerSpinTet = makeSpinTet(true, '#fbbf24');
+    this.spinGroup.add(this.upperSpinTet, this.lowerSpinTet);
+  }
+
   private disposeGroupChildren(group: THREE.Group): void {
     const seenMat = new Set<THREE.Material>();
     for (const child of [...group.children]) {
       group.remove(child);
-      if (child instanceof THREE.Mesh || child instanceof THREE.LineSegments) {
+      if (child instanceof THREE.Group) {
+        this.disposeGroupChildren(child);
+      } else if (
+        child instanceof THREE.Mesh ||
+        child instanceof THREE.LineSegments ||
+        child instanceof THREE.Line
+      ) {
         child.geometry.dispose();
         const mats = Array.isArray(child.material) ? child.material : [child.material];
         for (const m of mats) {
@@ -620,6 +759,22 @@ export class IvmViewport {
   private animate = (): void => {
     if (this.disposed) return;
     this.rafId = requestAnimationFrame(this.animate);
+    const now = performance.now();
+    const dt = Math.min(0.05, (now - this.lastFrameMs) / 1000);
+    this.lastFrameMs = now;
+
+    if (this.state && this.state.spinPreset !== 'off' && this.upperSpinTet && this.lowerSpinTet) {
+      // Gradian-based counter-rotation: 34 CCW / 21 CW vs 33.33 CW / 11.67 CCW (scaled for visual readability)
+      const gonToRadScale = 0.9 * DEG_TO_RAD * 2.5;
+      if (this.state.spinPreset === 'octad-34-21') {
+        this.upperSpinTet.rotation.y += 34 * gonToRadScale * dt;
+        this.lowerSpinTet.rotation.y -= 21 * gonToRadScale * dt;
+      } else {
+        this.upperSpinTet.rotation.y -= (33 + 1 / 3) * gonToRadScale * dt;
+        this.lowerSpinTet.rotation.y += (11 + 2 / 3) * gonToRadScale * dt;
+      }
+    }
+
     if (this.activeCam === this.perspectiveCam) {
       this.controls.update();
     }

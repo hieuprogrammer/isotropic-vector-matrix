@@ -1,4 +1,5 @@
 import {
+  BookOpen,
   Box,
   Compass,
   Eye,
@@ -6,22 +7,26 @@ import {
   Layers,
   MousePointerClick,
   Plus,
+  RefreshCw,
   RotateCcw,
   Scissors,
   Trash2,
   Undo2,
 } from 'lucide-react';
 import type {
+  AngleUnit,
   BuilderTool,
   IvmNode,
   IvmPreset,
   IvmStructure,
   LayerVisibility,
+  OctadProportionMode,
   ProjectionMode,
   SliceAxis,
+  SpinPreset,
 } from '../ivm/types';
 import { formatQuadray } from '../math/quadray';
-import type { ProjectionParams } from '../projection/projectionMatrix';
+import { degToGon, type ProjectionParams } from '../projection/projectionMatrix';
 import type { SelectionInfo } from '../render/IvmViewport';
 
 interface ControlSidebarProps {
@@ -36,9 +41,18 @@ interface ControlSidebarProps {
   projection: ProjectionParams;
   tool: BuilderTool;
   canUndo: boolean;
+  autoRotate: boolean;
+  angleUnit: AngleUnit;
+  octadMode: OctadProportionMode;
+  spinPreset: SpinPreset;
   structure: IvmStructure;
   selection: SelectionInfo | null;
   hoveredNode: IvmNode | null;
+  onOpenTutorial: () => void;
+  onToggleAutoRotate: () => void;
+  onAngleUnitChange: (unit: AngleUnit) => void;
+  onOctadModeChange: (mode: OctadProportionMode) => void;
+  onSpinPresetChange: (spin: SpinPreset) => void;
   onPresetChange: (preset: IvmPreset) => void;
   onFrequencyChange: (freq: number) => void;
   onSphereRadiusChange: (r: number) => void;
@@ -59,6 +73,7 @@ interface ControlSidebarProps {
 const PRESET_OPTIONS: { id: IvmPreset; label: string; desc: string }[] = [
   { id: 'vector-equilibrium', label: 'Vector Equilibrium', desc: '12-around-1 cuboctahedron' },
   { id: 'stella-octangula', label: 'Stella Octangula', desc: '1 octahedron + 8 tetrahedra' },
+  { id: 'octad-dual-cube', label: 'Octad Dual-Cube', desc: '1 : √2 cubes & 45° diagonals' },
   { id: 'star-matrix-64', label: '64-Tetrahedron Matrix', desc: '8×8 symmetric star lattice' },
   { id: 'tetrahedron', label: 'Tetrahedral Pyramid', desc: 'Frequency-N regular tetrahedron' },
   { id: 'octahedron', label: 'Octahedral Cluster', desc: 'Frequency-N regular octahedron' },
@@ -96,6 +111,15 @@ export function ControlSidebar(props: ControlSidebarProps) {
           <p>Synergetics Lattice &amp; Projection Engine</p>
         </div>
       </div>
+
+      <button
+        type="button"
+        className="guide-launch-btn"
+        onClick={props.onOpenTutorial}
+      >
+        <BookOpen size={15} />
+        <span>Newbie Guide &amp; Interactive Tour</span>
+      </button>
 
       {/* Live Metrics Strip */}
       <div className="stats-strip">
@@ -188,6 +212,8 @@ export function ControlSidebar(props: ControlSidebarProps) {
               ['octahedra', 'Octahedra'],
               ['quadrayAxes', 'Quadray Axes'],
               ['cartesianRef', 'Cartesian Box'],
+              ['octadDualCube', 'Octad Cubes (1:√2)'],
+              ['cubeDiagonals', '√2 / √3 Diagonals'],
             ] as [keyof LayerVisibility, string][]
           ).map(([key, label]) => (
             <button
@@ -210,23 +236,46 @@ export function ControlSidebar(props: ControlSidebarProps) {
             <Compass size={14} />
             <span>Projection Matrix</span>
           </div>
-          <button
-            type="button"
-            className="mini-btn"
-            onClick={props.onResetCamera}
-            title="Fit camera to structure"
-          >
-            <RotateCcw size={12} /> Fit
-          </button>
+          <div className="btn-pair">
+            <button
+              type="button"
+              className="mini-btn"
+              onClick={() =>
+                props.onAngleUnitChange(props.angleUnit === 'deg' ? 'gon' : 'deg')
+              }
+              title="Toggle Degrees (°) vs Gradians (400 gon = 360°)"
+            >
+              {props.angleUnit === 'deg' ? 'deg °' : 'gon'}
+            </button>
+            {projection.mode === 'perspective' && (
+              <button
+                type="button"
+                className={`mini-btn ${props.autoRotate ? 'mini-btn-active' : ''}`}
+                onClick={props.onToggleAutoRotate}
+                title="Toggle gentle 3D turntable rotation"
+              >
+                <RefreshCw size={11} /> Spin
+              </button>
+            )}
+            <button
+              type="button"
+              className="mini-btn"
+              onClick={props.onResetCamera}
+              title="Fit camera to structure"
+            >
+              <RotateCcw size={12} /> Fit
+            </button>
+          </div>
         </div>
 
-        <div className="mode-pills">
+        <div className="mode-pills mode-pills-5">
           {(
             [
               ['perspective', '3D Orbit'],
               ['true-isometric', 'True Iso'],
-              ['dimetric-2-1', '2:1 Dimetric'],
-              ['custom', 'Custom M'],
+              ['dimetric-2-1', '2:1 Dim'],
+              ['oblique', 'Oblique'],
+              ['custom', 'Custom'],
             ] as [ProjectionMode, string][]
           ).map(([mode, label]) => (
             <button
@@ -243,7 +292,11 @@ export function ControlSidebar(props: ControlSidebarProps) {
         <div className="slider-row">
           <label>
             <span>Pitch α (Rx)</span>
-            <strong>{projection.alphaDeg.toFixed(2)}°</strong>
+            <strong>
+              {props.angleUnit === 'gon'
+                ? `${degToGon(projection.alphaDeg).toFixed(2)} gon`
+                : `${projection.alphaDeg.toFixed(2)}°`}
+            </strong>
           </label>
           <input
             type="range"
@@ -258,7 +311,11 @@ export function ControlSidebar(props: ControlSidebarProps) {
         <div className="slider-row">
           <label>
             <span>Yaw β (Ry)</span>
-            <strong>{projection.betaDeg.toFixed(2)}°</strong>
+            <strong>
+              {props.angleUnit === 'gon'
+                ? `${degToGon(projection.betaDeg).toFixed(2)} gon`
+                : `${projection.betaDeg.toFixed(2)}°`}
+            </strong>
           </label>
           <input
             type="range"
@@ -291,6 +348,59 @@ export function ControlSidebar(props: ControlSidebarProps) {
             </div>
           </div>
         )}
+      </section>
+
+      {/* 3b. Octad Dual-Cube & Counter-Spin Lab */}
+      <section className="panel">
+        <div className="panel-title">
+          <Box size={14} />
+          <span>Octad Dual-Cube &amp; Spin</span>
+        </div>
+
+        <div className="mode-pills mode-pills-2">
+          <button
+            type="button"
+            className={`pill ${props.octadMode === 'balanced' ? 'active' : ''}`}
+            onClick={() => props.onOctadModeChange('balanced')}
+            title="Inner edge 1.00 : Outer edge √2 (1.4142) rotated 45°"
+          >
+            1 : √2 @ 45° (Octad)
+          </button>
+          <button
+            type="button"
+            className={`pill ${props.octadMode === 'distorted' ? 'active' : ''}`}
+            onClick={() => props.onOctadModeChange('distorted')}
+            title="Compressed 0.9428 inner edge : √2 outer tilted 26.57°"
+          >
+            0.9428 : √2 (Tilted)
+          </button>
+        </div>
+
+        <div className="mode-pills mode-pills-3">
+          <button
+            type="button"
+            className={`pill ${props.spinPreset === 'off' ? 'active' : ''}`}
+            onClick={() => props.onSpinPresetChange('off')}
+          >
+            Spin Off
+          </button>
+          <button
+            type="button"
+            className={`pill ${props.spinPreset === 'octad-34-21' ? 'active' : ''}`}
+            onClick={() => props.onSpinPresetChange('octad-34-21')}
+            title="Upper 34 CCW / Lower 21 CW gradians"
+          >
+            34 : 21 gon
+          </button>
+          <button
+            type="button"
+            className={`pill ${props.spinPreset === 'kathara-33-11' ? 'active' : ''}`}
+            onClick={() => props.onSpinPresetChange('kathara-33-11')}
+            title="Upper 33⅓ CW / Lower 11⅔ CCW gradians"
+          >
+            33⅓ : 11⅔
+          </button>
+        </div>
       </section>
 
       {/* 4. Plane Slicing */}
@@ -423,30 +533,37 @@ export function ControlSidebar(props: ControlSidebarProps) {
 
         {activeInspectNode ? (
           <div className="coord-card">
-            <div className="coord-row">
+            <div className="coord-row" title="Integer coordinates on the Face-Centered Cubic grid">
               <span>FCC Grid</span>
               <code>
                 ({activeInspectNode.grid.ix}, {activeInspectNode.grid.iy},{' '}
                 {activeInspectNode.grid.iz})
               </code>
             </div>
-            <div className="coord-row">
-              <span>Cartesian</span>
+            <div className="coord-row" title="Standard 90-degree (X, Y, Z) 3D distance">
+              <span>Cartesian (XYZ)</span>
               <code>
                 ({activeInspectNode.position.x.toFixed(3)},{' '}
                 {activeInspectNode.position.y.toFixed(3)},{' '}
                 {activeInspectNode.position.z.toFixed(3)})
               </code>
             </div>
-            <div className="coord-row">
+            <div className="coord-row" title="4-axis tetrahedral address — whole numbers at every sphere!">
               <span>Quadray (ABCD)</span>
               <code>{formatQuadray(activeInspectNode.quadray)}</code>
             </div>
             {selection?.kind === 'node' && selection.node?.id === activeInspectNode.id && (
-              <div className="coord-row">
-                <span>Active Struts</span>
-                <code>{selection.degree ?? 0} / 12 isotropic</code>
-              </div>
+              <>
+                <div className="coord-row">
+                  <span>Active Struts</span>
+                  <code>{selection.degree ?? 0} / 12 isotropic</code>
+                </div>
+                <p className="inspector-note">
+                  {(selection.degree ?? 0) === 12
+                    ? 'Fully surrounded! This sphere touches all 12 neighbors at exact distance 1.00.'
+                    : `Connected to ${selection.degree ?? 0} of 12 possible tight-packed neighbors.`}
+                </p>
+              </>
             )}
           </div>
         ) : selection?.kind === 'cell' && selection.cell ? (
@@ -466,6 +583,11 @@ export function ControlSidebar(props: ControlSidebarProps) {
                 {selection.cell.centroid.z.toFixed(3)})
               </code>
             </div>
+            <p className="inspector-note">
+              {selection.cell.kind === 'tetrahedron'
+                ? '4 equilateral triangles — the simplest rigid 3D cage.'
+                : '8 equilateral triangles — fills the pockets between tetrahedra.'}
+            </p>
           </div>
         ) : (
           <p className="empty-inspector">Hover or click any sphere or cell in the viewport.</p>
