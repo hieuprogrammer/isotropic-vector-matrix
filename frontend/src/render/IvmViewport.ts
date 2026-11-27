@@ -12,6 +12,7 @@ import type {
 } from '../ivm/types';
 import { QUADRAY_BASIS } from '../math/quadray';
 import { buildTesseract3D } from '../math/tesseract4d';
+import { buildTriVecaIntersectionCore, getTriVecaSpheres } from '../math/triVeca';
 import {
   OBLIQUE_CABINET_SX,
   OBLIQUE_CABINET_SY,
@@ -575,11 +576,12 @@ export class IvmViewport {
     const outerEdge = OCTAD_OUTER_SQRT2;
 
     // 1. True 4D Hypercube / Tesseract (16 vertices, 32 edges: inner, outer, and 8 W-struts)
+    const outerYawDeg = isBalanced ? 45 : 26.57;
     const tess = buildTesseract3D(
       state.tesseractWAngleDeg,
       innerEdge,
       outerEdge,
-      isBalanced ? 45 : 26.57,
+      outerYawDeg,
     );
     const innerPts: number[] = [];
     const outerPts: number[] = [];
@@ -602,35 +604,29 @@ export class IvmViewport {
     addEdgeBatch(outerPts, '#38bdf8', 0.88);
     addEdgeBatch(wPts, '#fbbf24', 0.65);
 
-    // 270-degree Trirectangular Spherical Octant (90 + 90 + 90 deg) at cube corner
-    const octCorner = new THREE.Mesh(
-      new THREE.SphereGeometry(0.45, 20, 14, 0, Math.PI / 2, 0, Math.PI / 2),
-      new THREE.MeshBasicMaterial({
-        color: '#a855f7',
-        transparent: true,
-        opacity: 0.25,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      }),
-    );
-    octCorner.position.set(c.x, c.y, c.z);
-    this.octadGroup.add(octCorner);
-
-    // 2. Cube Diagonals: Isometric Space Diagonal (sqrt(3) @ 35.264 deg) & Face Diagonal (sqrt(2))
+    // 2. Cube Diagonals aligned to Outer Cube corners: Space Diagonal (sqrt(3) @ 35.264 deg) & Face Diagonal (sqrt(2))
     const h = outerEdge * 0.5;
-    const makeDiagLine = (p1: THREE.Vector3, p2: THREE.Vector3, color: string) => {
-      const geo = new THREE.BufferGeometry().setFromPoints([
-        p1.clone().add(new THREE.Vector3(c.x, c.y, c.z)),
-        p2.clone().add(new THREE.Vector3(c.x, c.y, c.z)),
-      ]);
-      return new THREE.Line(geo, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.95 }));
+    const outerYawMat = new THREE.Matrix4().makeRotationY(outerYawDeg * DEG_TO_RAD);
+    const makeDiagLine = (p1: THREE.Vector3, p2: THREE.Vector3, color: string, rotateOuter = true) => {
+      const a = p1.clone();
+      const b = p2.clone();
+      if (rotateOuter) {
+        a.applyMatrix4(outerYawMat);
+        b.applyMatrix4(outerYawMat);
+      }
+      a.add(new THREE.Vector3(c.x, c.y, c.z));
+      b.add(new THREE.Vector3(c.x, c.y, c.z));
+      return new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([a, b]),
+        new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.95 }),
+      );
     };
-    // Space diagonal (AC' = sqrt(3))
+    // Space diagonals through center (AC' = sqrt(3))
     this.diagonalsGroup.add(makeDiagLine(new THREE.Vector3(-h, -h, -h), new THREE.Vector3(h, h, h), '#fbbf24'));
     this.diagonalsGroup.add(makeDiagLine(new THREE.Vector3(h, -h, -h), new THREE.Vector3(-h, h, h), '#f59e0b'));
-    // Face diagonal (sqrt(2)) & Vertical Axis (Staff)
-    this.diagonalsGroup.add(makeDiagLine(new THREE.Vector3(-h, -h, 0), new THREE.Vector3(h, h, 0), '#38bdf8'));
-    this.diagonalsGroup.add(makeDiagLine(new THREE.Vector3(0, -h * 1.6, 0), new THREE.Vector3(0, h * 1.6, 0), '#f8fafc'));
+    // Face diagonal on actual +Z cube face (sqrt(2)) & Vertical Axis (Staff)
+    this.diagonalsGroup.add(makeDiagLine(new THREE.Vector3(-h, -h, h), new THREE.Vector3(h, h, h), '#38bdf8'));
+    this.diagonalsGroup.add(makeDiagLine(new THREE.Vector3(0, -h * 1.6, 0), new THREE.Vector3(0, h * 1.6, 0), '#f8fafc', false));
 
     // 3. Counter-rotating Dual Tetrahedra (34:21 gon vs 33.33:11.67 gon)
     const makeSpinTet = (invertY: boolean, color: string) => {
@@ -673,53 +669,52 @@ export class IvmViewport {
   }
 
   /**
-   * Builds the Tri-Veca (Triquetra 6|6|6): 3 overlapping 3D spheres (radius R = center-to-center
-   * distance so each sphere's surface passes through the other two centers), each enclosed
-   * inside its own locally aligned cube with 6 directional vectors (+-X, +-Y, +-Z = 18 total).
+   * Builds the Tri-Veca (Triquetra 6|6|6): 3 overlapping upright 3D spheres
+   * (D13 Top Cyan, D14 Bottom-Right Gold, D15 Bottom-Left Violet; distance = radius),
+   * each enclosed in its own aligned cube (6 vectors each = 18 total), plus the exact
+   * emerald-green 3-sphere intersection core & three 90-degree orthogonal corner axes.
    */
   private rebuildTriVeca(c: { x: number; y: number; z: number }): void {
     this.disposeGroupChildren(this.triVecaGroup);
-    const triColors = ['#f59e0b', '#38bdf8', '#fb7185'];
     const sphereR = 0.84;
-    const offsetR = sphereR / Math.sqrt(3); // Guarantees distance between any two centers == sphereR
+    const spheres = getTriVecaSpheres(sphereR);
 
-    for (let i = 0; i < 3; i++) {
-      const ang = (i * 2 * Math.PI) / 3 + Math.PI / 6;
-      const cx = c.x + Math.cos(ang) * offsetR;
-      const cz = c.z + Math.sin(ang) * offsetR;
-      const color = triColors[i];
+    for (const spec of spheres) {
+      const cx = c.x + spec.center.x;
+      const cy = c.y + spec.center.y;
+      const cz = c.z + spec.center.z;
+      const color = spec.color;
 
       const localGroup = new THREE.Group();
-      localGroup.position.set(cx, c.y, cz);
-      localGroup.rotation.y = ang;
+      localGroup.position.set(cx, cy, cz);
+      const ang = Math.atan2(spec.center.y, spec.center.x);
+      localGroup.rotation.z = ang - Math.PI / 2;
 
       // 1. True 3D Sphere (translucent shell + 3 orthogonal great-circle meridians)
-      const sphereMesh = new THREE.Mesh(
-        new THREE.SphereGeometry(sphereR, 32, 24),
-        new THREE.MeshStandardMaterial({
-          color,
-          transparent: true,
-          opacity: 0.16,
-          roughness: 0.25,
-          metalness: 0.1,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-        }),
+      localGroup.add(
+        new THREE.Mesh(
+          new THREE.SphereGeometry(sphereR, 32, 24),
+          new THREE.MeshStandardMaterial({
+            color,
+            transparent: true,
+            opacity: 0.14,
+            roughness: 0.25,
+            metalness: 0.1,
+            side: THREE.DoubleSide,
+            depthWrite: false,
+          }),
+        ),
+        new THREE.Mesh(
+          new THREE.SphereGeometry(sphereR, 16, 12),
+          new THREE.MeshBasicMaterial({
+            color,
+            wireframe: true,
+            transparent: true,
+            opacity: 0.14,
+          }),
+        ),
       );
-      localGroup.add(sphereMesh);
 
-      const sphereWire = new THREE.Mesh(
-        new THREE.SphereGeometry(sphereR, 16, 12),
-        new THREE.MeshBasicMaterial({
-          color,
-          wireframe: true,
-          transparent: true,
-          opacity: 0.18,
-        }),
-      );
-      localGroup.add(sphereWire);
-
-      // 3 orthogonal great circles (XY, XZ, YZ) around the sphere
       const makeGreatCircle = (plane: 'xy' | 'xz' | 'yz') => {
         const pts: THREE.Vector3[] = [];
         for (let s = 0; s <= 64; s++) {
@@ -736,26 +731,24 @@ export class IvmViewport {
         }
         return new THREE.Line(
           new THREE.BufferGeometry().setFromPoints(pts),
-          new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.72 }),
+          new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.7 }),
         );
       };
       localGroup.add(makeGreatCircle('xy'), makeGreatCircle('xz'), makeGreatCircle('yz'));
 
-      // Sphere center marker
       localGroup.add(
         new THREE.Mesh(
-          new THREE.SphereGeometry(0.055, 14, 14),
+          new THREE.SphereGeometry(0.05, 14, 14),
           new THREE.MeshBasicMaterial({ color }),
         ),
       );
 
       // 2. Enclosing Cube of edge 2 * sphereR aligned to this sphere's local axes + 6 vectors
       const cubeEdge = sphereR * 2;
-      const cubeEdges = new THREE.EdgesGeometry(new THREE.BoxGeometry(cubeEdge, cubeEdge, cubeEdge));
       localGroup.add(
         new THREE.LineSegments(
-          cubeEdges,
-          new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.55 }),
+          new THREE.EdgesGeometry(new THREE.BoxGeometry(cubeEdge, cubeEdge, cubeEdge)),
+          new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.45 }),
         ),
       );
 
@@ -772,12 +765,56 @@ export class IvmViewport {
         localGroup.add(
           new THREE.Line(
             new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), tip]),
-            new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.85 }),
+            new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.8 }),
           ),
         );
       }
 
       this.triVecaGroup.add(localGroup);
+    }
+
+    // 3. Exact 3D Green Intersection Solid (270-deg Convex Spherical Triangle Core) + 90-deg Triad
+    const core = buildTriVecaIntersectionCore(sphereR);
+    const coreGeo = new THREE.BufferGeometry();
+    coreGeo.setAttribute('position', new THREE.Float32BufferAttribute(core.positions, 3));
+    coreGeo.computeVertexNormals();
+
+    const coreMesh = new THREE.Mesh(
+      coreGeo,
+      new THREE.MeshStandardMaterial({
+        color: '#22c55e',
+        emissive: '#15803d',
+        emissiveIntensity: 0.35,
+        transparent: true,
+        opacity: 0.62,
+        roughness: 0.25,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    coreMesh.position.set(c.x, c.y, c.z);
+    this.triVecaGroup.add(coreMesh);
+
+    const ridgePts = core.ridgeLoop.map((p) => new THREE.Vector3(c.x + p.x, c.y + p.y, c.z + p.z));
+    this.triVecaGroup.add(
+      new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints(ridgePts),
+        new THREE.LineBasicMaterial({ color: '#4ade80', transparent: true, opacity: 0.95 }),
+      ),
+    );
+
+    // Three 90-degree orthogonal axes radiating from the center of the intersection
+    const axisLen = sphereR * 0.56;
+    for (const ax of core.orthoAxes) {
+      this.triVecaGroup.add(
+        new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints([
+            new THREE.Vector3(c.x, c.y, c.z),
+            new THREE.Vector3(c.x + ax.x * axisLen, c.y + ax.y * axisLen, c.z + ax.z * axisLen),
+          ]),
+          new THREE.LineBasicMaterial({ color: '#f8fafc', transparent: true, opacity: 0.92 }),
+        ),
+      );
     }
   }
 
@@ -794,31 +831,42 @@ export class IvmViewport {
       tiltDeg: number,
       innerColor: string,
       outerColor: string,
+      wColor: string,
     ) => {
       const g = new THREE.Group();
       g.position.set(c.x + offsetX, c.y, c.z);
-      g.rotation.y = yawDeg * DEG_TO_RAD;
       g.rotation.z = tiltDeg * DEG_TO_RAD;
 
       const innerEdge = isBalanced ? OCTAD_INNER_BALANCED : OCTAD_INNER_DISTORTED;
       const outerEdge = OCTAD_OUTER_SQRT2;
-      g.add(
-        new THREE.LineSegments(
-          new THREE.EdgesGeometry(new THREE.BoxGeometry(innerEdge, innerEdge, innerEdge)),
-          new THREE.LineBasicMaterial({ color: innerColor, transparent: true, opacity: 0.92 }),
-        ),
-        new THREE.LineSegments(
-          new THREE.EdgesGeometry(new THREE.BoxGeometry(outerEdge, outerEdge, outerEdge)),
-          new THREE.LineBasicMaterial({ color: outerColor, transparent: true, opacity: 0.72 }),
-        ),
-      );
+      const qTess = buildTesseract3D(0, innerEdge, outerEdge, yawDeg);
+      const innerArr: number[] = [];
+      const outerArr: number[] = [];
+      const wArr: number[] = [];
+      for (const e of qTess.edges) {
+        const va = qTess.vertices3D[e.a];
+        const vb = qTess.vertices3D[e.b];
+        const target = e.kind === 'inner' ? innerArr : e.kind === 'outer' ? outerArr : wArr;
+        target.push(va.x, va.y, va.z, vb.x, vb.y, vb.z);
+      }
+      const mkLines = (arr: number[], color: string, opacity: number) => {
+        const bg = new THREE.BufferGeometry();
+        bg.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+        return new THREE.LineSegments(
+          bg,
+          new THREE.LineBasicMaterial({ color, transparent: true, opacity }),
+        );
+      };
+      g.add(mkLines(innerArr, innerColor, 0.92));
+      g.add(mkLines(outerArr, outerColor, 0.78));
+      g.add(mkLines(wArr, wColor, 0.55));
       return g;
     };
 
     if (isBalanced) {
       // Synchronized: Matter (0 deg) & Anti-Matter (45 deg parallel) share Zero Point
-      this.matterAntimatterGroup.add(buildQuadrant(0, 0, 0, '#fbbf24', '#f59e0b'));
-      this.matterAntimatterGroup.add(buildQuadrant(0, 45, 0, '#22d3ee', '#818cf8'));
+      this.matterAntimatterGroup.add(buildQuadrant(0, 0, 0, '#fbbf24', '#f59e0b', '#fde047'));
+      this.matterAntimatterGroup.add(buildQuadrant(0, 45, 0, '#22d3ee', '#818cf8', '#38bdf8'));
 
       // Black Sun Zero Point + pure emerald/green ray corona
       const blackSun = new THREE.Mesh(
@@ -840,16 +888,16 @@ export class IvmViewport {
         ),
       );
 
-      // Dual 157.5-deg unification spirals (Matter + Anti-Matter harmonic bridge)
+      // Dual 157.5-deg unification spirals (sweeping exact 22.5 -> 180 deg / 157.5 deg arc)
       for (let arm = 0; arm < 2; arm++) {
         const spiralPts: THREE.Vector3[] = [];
-        const basePhase = arm * Math.PI;
-        const stepRad = 157.5 * DEG_TO_RAD;
+        const basePhase = arm * Math.PI + 22.5 * DEG_TO_RAD;
+        const spanRad = 157.5 * DEG_TO_RAD;
         for (let t = 0; t <= 48; t++) {
           const frac = t / 48;
-          const r = 0.18 + frac * 1.15;
-          const theta = basePhase + frac * stepRad * 2.2;
-          const yLift = (arm === 0 ? 1 : -1) * Math.sin(frac * Math.PI) * 0.32;
+          const r = 0.22 + frac * 1.15;
+          const theta = basePhase + frac * spanRad;
+          const yLift = (arm === 0 ? 1 : -1) * Math.sin(frac * Math.PI) * 0.28;
           spiralPts.push(new THREE.Vector3(c.x + Math.cos(theta) * r, c.y + yLift, c.z + Math.sin(theta) * r));
         }
         this.matterAntimatterGroup.add(
@@ -864,9 +912,9 @@ export class IvmViewport {
         );
       }
     } else {
-      // Distorted / Separated: Matter & Anti-Matter quadrants split apart with 26.57 / 30 deg shift
-      this.matterAntimatterGroup.add(buildQuadrant(-0.78, 0, -23.4, '#fbbf24', '#f59e0b'));
-      this.matterAntimatterGroup.add(buildQuadrant(0.78, 26.57, 23.4, '#22d3ee', '#fb7185'));
+      // Distorted / Separated: Matter & Anti-Matter quadrants split apart with 26.57 / 23.4 deg tilt
+      this.matterAntimatterGroup.add(buildQuadrant(-0.78, 0, -23.4, '#fbbf24', '#f59e0b', '#f97316'));
+      this.matterAntimatterGroup.add(buildQuadrant(0.78, 26.57, 23.4, '#22d3ee', '#fb7185', '#f43f5e'));
       // Separation barrier line between quadrants
       this.matterAntimatterGroup.add(
         new THREE.Line(
@@ -879,7 +927,7 @@ export class IvmViewport {
       );
     }
 
-    // 12 Vector Crossing Points around equator (highlighting 2, 5, 8, 11)
+    // 12 Vector Crossing Points around equator (12/3/6/9 on cardinals; 2, 5, 8, 11 at 30 deg off-cardinal)
     const ringR = 1.48;
     const eqPts: THREE.Vector3[] = [];
     for (let s = 0; s <= 72; s++) {
@@ -894,7 +942,7 @@ export class IvmViewport {
     );
     const keyNodes = new Set([2, 5, 8, 11]);
     for (let idx = 1; idx <= 12; idx++) {
-      const angle = ((idx - 1) * 30) * DEG_TO_RAD + (isBalanced ? 0 : 26.57 * DEG_TO_RAD * 0.25);
+      const angle = (idx * 30) * DEG_TO_RAD;
       const isKey = keyNodes.has(idx);
       const nodeMesh = new THREE.Mesh(
         new THREE.SphereGeometry(isKey ? 0.065 : 0.038, 12, 12),
@@ -963,17 +1011,20 @@ export class IvmViewport {
   }
 
   /**
-   * Builds the Bi-Gyroelongated Square Bipyramid (two twisted square antiprism bands
-   * rotated by 22.5 deg for 16-axis alignment, capped by upper and lower pyramids).
+   * Builds the Bi-Gyroelongated Square Bipyramid with 100% congruent equilateral triangles
+   * of edge length a = ringR * sqrt(2): two 45-deg twisted square antiprisms (2^(1/4) * R tall)
+   * capped by upper and lower square pyramids (R tall), aligning 22.5-deg half-angle bisectors.
    */
   private rebuildGyroBipyramid(c: { x: number; y: number; z: number }): void {
     this.disposeGroupChildren(this.gyroBipyramidGroup);
-    const ringR = 0.86;
+    const ringR = 0.72;
+    const hBand = ringR * Math.pow(2, 0.25);
+    const hPyr = ringR;
     const rings: THREE.Vector3[][] = [];
     const ringSpecs = [
-      { y: 0.62, twistDeg: 0 },
-      { y: 0.0, twistDeg: 22.5 },
-      { y: -0.62, twistDeg: 45 },
+      { y: hBand, twistDeg: 0 },
+      { y: 0.0, twistDeg: 45 },
+      { y: -hBand, twistDeg: 0 },
     ];
     for (const spec of ringSpecs) {
       const pts: THREE.Vector3[] = [];
@@ -983,8 +1034,8 @@ export class IvmViewport {
       }
       rings.push(pts);
     }
-    const topApex = new THREE.Vector3(c.x, c.y + 1.38, c.z);
-    const botApex = new THREE.Vector3(c.x, c.y - 1.38, c.z);
+    const topApex = new THREE.Vector3(c.x, c.y + hBand + hPyr, c.z);
+    const botApex = new THREE.Vector3(c.x, c.y - (hBand + hPyr), c.z);
 
     const triPositions: number[] = [];
     const pushTri = (a: THREE.Vector3, b: THREE.Vector3, d: THREE.Vector3) => {
@@ -993,12 +1044,12 @@ export class IvmViewport {
 
     for (let i = 0; i < 4; i++) {
       const n = (i + 1) % 4;
-      pushTri(topApex, rings[0][i], rings[0][n]);
-      pushTri(rings[0][i], rings[1][i], rings[0][n]);
-      pushTri(rings[0][n], rings[1][i], rings[1][n]);
-      pushTri(rings[1][i], rings[2][i], rings[1][n]);
-      pushTri(rings[1][n], rings[2][i], rings[2][n]);
-      pushTri(botApex, rings[2][n], rings[2][i]);
+      pushTri(topApex, rings[0][n], rings[0][i]);
+      pushTri(rings[0][i], rings[0][n], rings[1][i]);
+      pushTri(rings[0][n], rings[1][n], rings[1][i]);
+      pushTri(rings[1][i], rings[1][n], rings[2][n]);
+      pushTri(rings[1][i], rings[2][n], rings[2][i]);
+      pushTri(botApex, rings[2][i], rings[2][n]);
     }
 
     const geo = new THREE.BufferGeometry();

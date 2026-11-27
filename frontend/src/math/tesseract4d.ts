@@ -50,10 +50,20 @@ export function buildTesseract3D(
     // Rotate in the 4D XW plane
     const rx = v.x * cosW - v.w * sinW;
     const rw = v.x * sinW + v.w * cosW;
-    // Perspective-like 4D-to-3D projection tuned so w=-0.5 -> innerScale and w=+0.5 -> outerScale
-    const t = rw + 0.5; // 0 for inner at angle 0, 1 for outer at angle 0
-    const scale = innerScale + (outerScale - innerScale) * t;
-    const yaw = yawRad * Math.max(0, Math.min(1, t));
+
+    // Exact 4D perspective factor k / (d - rw) calibrated so:
+    //   rw = -0.5 -> innerScale, rw = +0.5 -> outerScale
+    let scale = innerScale;
+    const diff = outerScale - innerScale;
+    if (Math.abs(diff) > 1e-6) {
+      const d = (outerScale + innerScale) / (2 * diff);
+      const k = innerScale * (d + 0.5);
+      const denom = d - rw;
+      scale = Math.abs(denom) > 1e-4 ? k / denom : outerScale * 4;
+    }
+
+    const t = rw + 0.5;
+    const yaw = yawRad * t;
     const cy = Math.cos(yaw);
     const sy = Math.sin(yaw);
 
